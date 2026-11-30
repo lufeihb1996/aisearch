@@ -833,14 +833,6 @@ function renderCard(it) {
   const finalScore = it.jev_evaluated ? Math.round(it.jev_score) : Math.round(it.signal_score);
   const scoreCls = finalScore >= 78 ? "score-badge high" : "score-badge";
   const scoreLabel = it.jev_evaluated ? dict.scoreJev(finalScore) : dict.scoreSig(finalScore);
-  const growth = Number(it.growth_per_hour) || 0;
-  const risingFresh = Number(it.growth_updated_at) * 1000 > Date.now() - 48 * 3600 * 1000;
-  const risingHtml =
-    growth > 0 && risingFresh
-      ? `<span class="rising-badge" title="${esc(dict.risingTitle)}">${esc(
-          dict.risingBadge(growth >= 10 ? Math.round(growth) : growth.toFixed(1))
-        )}</span>`
-      : "";
 
   const playKey = it.jev_playability || "PENDING";
   const playLabel = dict.playLabels[playKey] || playKey;
@@ -933,7 +925,6 @@ function renderCard(it) {
         ${freshHtml}
         ${digestPill}
         <span class="${scoreCls}">${esc(scoreLabel)}</span>
-        ${risingHtml}
         <span class="play-badge play-${esc(playKey)}">${esc(playLabel)}</span>
         <span class="cat-tag">${esc(catLabel)}</span>
         ${badges}
