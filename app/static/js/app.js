@@ -1079,7 +1079,14 @@ document.addEventListener("DOMContentLoaded", () => {
   } catch (_) {}
   applyStaticI18n();
   const starToggleBtn = document.getElementById("btn-starred-toggle");
-  const digestToggleBtn = document.getElementById("btn-digest-toggle");
+
+  function syncActiveCategoryChip() {
+    document.querySelectorAll("#category-chips .chip").forEach((b) => {
+      const isDigestChip = b.dataset.cat === "DIGEST";
+      const shouldActive = state.digestMode ? isDigestChip : !isDigestChip && b.dataset.cat === state.category;
+      b.classList.toggle("active", shouldActive);
+    });
+  }
 
   function exitSpecialModes() {
     if (state.starredOnly) {
@@ -1088,7 +1095,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (state.digestMode) {
       state.digestMode = false;
-      digestToggleBtn?.classList.remove("active");
+      syncActiveCategoryChip();
     }
   }
 
@@ -1125,23 +1132,12 @@ document.addEventListener("DOMContentLoaded", () => {
     loadItems();
   });
 
-  digestToggleBtn?.addEventListener("click", () => {
-    state.digestMode = !state.digestMode;
-    digestToggleBtn.classList.toggle("active", state.digestMode);
-    if (state.digestMode && state.starredOnly) {
-      state.starredOnly = false;
-      starToggleBtn.classList.remove("active");
-    }
-    state.page = 1;
-    loadItems();
-  });
-
   starToggleBtn.addEventListener("click", () => {
     state.starredOnly = !state.starredOnly;
     starToggleBtn.classList.toggle("active", state.starredOnly);
     if (state.starredOnly && state.digestMode) {
       state.digestMode = false;
-      digestToggleBtn?.classList.remove("active");
+      syncActiveCategoryChip();
     }
     state.page = 1;
     loadItems();
@@ -1156,18 +1152,22 @@ document.addEventListener("DOMContentLoaded", () => {
     translateItemsByIds(ids, e.currentTarget);
   });
 
-  // Category chips
+  // Category chips (with '🏆 今日必读 Top 12' as Tab #1)
   document.getElementById("category-chips").addEventListener("click", (e) => {
     const btn = e.target.closest(".chip");
     if (!btn) return;
-    document.querySelectorAll("#category-chips .chip").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
     btn.scrollIntoView?.({ behavior: "smooth", inline: "center", block: "nearest" });
-    if (state.digestMode) {
+    if (btn.dataset.cat === "DIGEST") {
+      state.digestMode = !state.digestMode;
+      if (state.digestMode && state.starredOnly) {
+        state.starredOnly = false;
+        starToggleBtn.classList.remove("active");
+      }
+    } else {
       state.digestMode = false;
-      digestToggleBtn?.classList.remove("active");
+      state.category = btn.dataset.cat;
     }
-    state.category = btn.dataset.cat;
+    syncActiveCategoryChip();
     state.page = 1;
     loadItems();
   });

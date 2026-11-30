@@ -13,7 +13,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2322d3ee'/%3E%3Cstop offset='100%25' stop-color='%233b82f6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-family='-apple-system,BlinkMacSystemFont,sans-serif' font-size='36' font-weight='800' fill='%23041019'%3ER%3C/text%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png" />
   <link rel="manifest" href="/static/manifest.webmanifest" />
-  <link rel="stylesheet" href="/static/css/style.css?v=14" />
+  <link rel="stylesheet" href="/static/css/style.css?v=15" />
 </head>
 <body>
   <div class="app-shell">
@@ -38,14 +38,6 @@
     <!-- 5 Data Sources Control Panel -->
     <section class="scanner-panel">
       <div class="sources-row">
-        <div class="quick-views-group">
-          <button class="tab digest-tab" id="btn-digest-toggle" type="button">
-            <span data-i18n="btnDigest">🏆 今日必读 Top 12</span>
-          </button>
-          <button class="tab" id="btn-starred-toggle" type="button">
-            <span data-i18n="btnStarred">⭐ 收藏夹</span> (<span id="cnt-starred">0</span>)
-          </button>
-        </div>
         <div class="sources-scroll-rail">
           <span class="row-label" data-i18n="sourcesLabel">数据源 (勾谁看谁 & 扫谁)：</span>
           <button class="btn-ghost" id="btn-select-all-sources" type="button" data-i18n="btnSelectAll">全选</button>
@@ -74,6 +66,9 @@
             <span data-i18n="srcHn">🟧 HN 深度文 & 手搓</span>
             <em id="cnt-hackernews">0</em>
           </label>
+          <button class="tab" id="btn-starred-toggle" type="button">
+            <span data-i18n="btnStarred">⭐ 收藏夹</span> (<span id="cnt-starred">0</span>)
+          </button>
         </div>
       </div>
 
@@ -94,6 +89,7 @@
     <!-- Filter & Search Bar -->
     <section class="filter-panel">
       <div class="category-chips" id="category-chips">
+        <button class="chip digest-chip" id="btn-digest-toggle" data-cat="DIGEST" type="button" data-i18n="btnDigest">🏆 今日必读 Top 12</button>
         <button class="chip active" data-cat="all" type="button" data-i18n="catAll">全部赛道</button>
         <button class="chip" data-cat="DEEP_INSIGHT" type="button" data-i18n="catInsight">💡 深度新知 & 论文</button>
         <button class="chip" data-cat="MODEL_WEIGHTS" type="button" data-i18n="catModel">🧠 开源模型 & 权重</button>
@@ -173,6 +169,6 @@
     </div>
   </div>
 
-  <script src="/static/js/app.js?v=23"></script>
+  <script src="/static/js/app.js?v=24"></script>
 </body>
 </html>

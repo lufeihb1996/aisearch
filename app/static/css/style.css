@@ -157,15 +157,14 @@ summary {
 .sources-row {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
-.quick-views-group,
 .sources-scroll-rail {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -346,6 +345,25 @@ input:focus {
   color: #bfdbfe;
   border-color: rgba(59, 130, 246, 0.5);
   font-weight: 600;
+}
+
+.chip.digest-chip {
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.09);
+  font-weight: 600;
+}
+
+.chip.digest-chip:hover {
+  border-color: rgba(251, 191, 36, 0.68);
+  background: rgba(251, 191, 36, 0.16);
+}
+
+.chip.digest-chip.active {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.3), rgba(59, 130, 246, 0.24));
+  color: #fef3c7;
+  border-color: rgba(251, 191, 36, 0.78);
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.2);
 }
 
 .sub-filters {
@@ -1068,7 +1086,7 @@ input:focus {
     font-size: 16px;
   }
 
-  /* Compact scanner panel: Top row = Must-Read 12 + Starred; Row 2 = swipeable 5 sources */
+  /* Compact scanner panel: swipeable 5 sources + Starred */
   .scanner-panel {
     margin-top: 12px;
     padding: 12px;
@@ -1077,30 +1095,7 @@ input:focus {
   }
 
   .sources-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 9px;
-  }
-
-  .quick-views-group {
-    display: grid;
-    grid-template-columns: 1.25fr 0.95fr;
-    gap: 8px;
-    width: 100%;
-  }
-
-  #btn-digest-toggle,
-  #btn-starred-toggle {
-    min-height: 40px;
-    padding: 8px 10px;
-    font-size: 13px;
-    font-weight: 600;
-    border-radius: 9px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    white-space: nowrap;
+    display: block;
   }
 
   .sources-scroll-rail {
@@ -1136,12 +1131,14 @@ input:focus {
     min-height: 36px;
   }
 
-  #btn-select-all-sources {
+  #btn-select-all-sources,
+  #btn-starred-toggle {
     min-height: 36px;
     padding: 6px 11px;
     font-size: 12.5px;
     display: inline-flex;
     align-items: center;
+    gap: 4px;
   }
 
   /* Primary scan CTA full-width on top (matches DOM order); judge count + translate page side-by-side below */
@@ -1411,12 +1408,6 @@ input:focus {
 @media (max-width: 380px) {
   .brand-title {
     font-size: 15px;
-  }
-
-  #btn-digest-toggle,
-  #btn-starred-toggle {
-    font-size: 12px;
-    padding: 7px 8px;
   }
 
   .mini-check {
