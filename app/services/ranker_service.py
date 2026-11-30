@@ -35,6 +35,16 @@ REDDIT_LOW_SIGNAL_HELP_RE = re.compile(
     re.IGNORECASE,
 )
 
+REDDIT_NOISE_FLAIR_RE = re.compile(
+    r"\b(shitpost\w*|meme\w*|humor|funny|fluff|joke|satire|rant|complaint)\b",
+    re.IGNORECASE,
+)
+
+REDDIT_ML_META_GOSSIP_RE = re.compile(
+    r"\b(iclr|neurips|icml|aaai|cvpr|acl|emnlp)\b.*\b(review\w*|decision\w*|rebuttal|desk[\s-]?reject|score\w*)\b",
+    re.IGNORECASE,
+)
+
 IGNORED_LINK_HOSTS = {
     "x.com",
     "twitter.com",

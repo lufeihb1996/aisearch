@@ -2,7 +2,12 @@ import unittest
 
 from app.api.routes import _curate_digest_items, _digest_rank_score, _digest_section_for
 from app.services.external_ingestors import parse_github_trending_html
-from app.services.ranker_service import compute_signal_score, is_chinese_post
+from app.services.ranker_service import (
+    REDDIT_ML_META_GOSSIP_RE,
+    REDDIT_NOISE_FLAIR_RE,
+    compute_signal_score,
+    is_chinese_post,
+)
 
 
 class ChinesePostTests(unittest.TestCase):
@@ -59,6 +64,11 @@ class KnowledgeAndIngestorTests(unittest.TestCase):
         }
         self.assertGreaterEqual(compute_signal_score(good), 58.0)
         self.assertLess(compute_signal_score(noise), 40.0)
+        self.assertTrue(REDDIT_NOISE_FLAIR_RE.search("Shitposting"))
+        self.assertTrue(REDDIT_NOISE_FLAIR_RE.search("Humor"))
+        self.assertFalse(REDDIT_NOISE_FLAIR_RE.search("LLM News"))
+        self.assertTrue(REDDIT_ML_META_GOSSIP_RE.search("AAAI 2027 Decisions [D]"))
+        self.assertFalse(REDDIT_ML_META_GOSSIP_RE.search("Streaming compressed 4D volumes into NVIDIA fVDB [P]"))
 
     def test_hn_frontpage_essay_and_hf_daily_paper_score_above_threshold(self):
         hn_essay = {

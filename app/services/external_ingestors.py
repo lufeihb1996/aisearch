@@ -12,6 +12,8 @@ from app.core.config import get_system_proxy
 from app.services.ranker_service import (
     AI_HINT_RE,
     REDDIT_LOW_SIGNAL_HELP_RE,
+    REDDIT_ML_META_GOSSIP_RE,
+    REDDIT_NOISE_FLAIR_RE,
     classify_project_link,
     compute_signal_score,
     derive_canonical_key,
@@ -427,19 +429,30 @@ class ExternalIngestors:
 
     async def fetch_reddit_communities(self) -> List[Dict[str, Any]]:
         """
-        Fetch genuinely upvoted posts from the past 36h across r/LocalLLaMA, r/StableDiffusion, and r/comfyui.
-        Pulls up to 100 posts per community from Arctic Shift so matured scores are captured, filters out
-        low-upvote newbie troubleshooting threads, and ranks by real community engagement.
+        Curated 5-channel Reddit discovery (capped at <=20 total items per scan so quality stays ultra-tight):
+        - r/LocalLLaMA (max 6): open-weights LLMs, quantization & local GPU benchmarks
+        - r/singularity (max 4, >=120 upvotes, memes blocked): major frontier closed-source AI breakthroughs
+        - r/StableDiffusion (max 4): open-source video/image/audio generation
+        - r/MachineLearning (max 3, reviewer drama blocked): research papers [R] & engineering projects [P]
+        - r/comfyui (max 3): ComfyUI workflows & custom nodes
         """
-        items = await self._fetch_reddit_via_arctic_shift()
+        items = await self._fetch_reddit_via_arctic_shift(max_total=20)
         if items:
             return items
-        return await self._fetch_reddit_via_rss()
+        return await self._fetch_reddit_via_rss(max_total=20)
 
-    async def _fetch_reddit_via_arctic_shift(self, max_total: int = 28) -> List[Dict[str, Any]]:
+    async def _fetch_reddit_via_arctic_shift(self, max_total: int = 20) -> List[Dict[str, Any]]:
         proxy = get_system_proxy()
-        subreddits = ("LocalLLaMA", "StableDiffusion", "comfyui")
-        per_sub_buckets: Dict[str, List[Dict[str, Any]]] = {s: [] for s in subreddits}
+        # (subreddit, per_sub_cap, min_upvotes_without_repo)
+        sub_configs: Tuple[Tuple[str, int, int], ...] = (
+            ("LocalLLaMA", 6, 18),
+            ("singularity", 4, 120),
+            ("StableDiffusion", 4, 18),
+            ("MachineLearning", 3, 15),
+            ("comfyui", 3, 12),
+        )
+        per_sub_buckets: Dict[str, List[Dict[str, Any]]] = {s: [] for s, _, _ in sub_configs}
+        min_upv_map: Dict[str, int] = {s: min_u for s, _, min_u in sub_configs}
         seen_ids: set[str] = set()
         url_re = re.compile(r"https?://[^\s\)\]>\"']+")
 
@@ -448,8 +461,8 @@ class ExternalIngestors:
                 try:
                     resp = await client.get(
                         "https://arctic-shift.photon-reddit.com/api/posts/search",
-                        params={"subreddit": sub, "after": "36h", "limit": 100, "sort": "desc"},
-                        headers={"user-agent": "AI-Tech-Radar/1.2"},
+                        params={"subreddit": sub, "after": "24h", "limit": 100, "sort": "asc"},
+                        headers={"user-agent": "AI-Tech-Radar/1.3"},
                     )
                     if resp.status_code == 200:
                         return sub, resp.json().get("data", []) or []
@@ -462,9 +475,10 @@ class ExternalIngestors:
 
         try:
             async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=10.0) as client:
-                results = await asyncio.gather(*[_pull_sub(client, s) for s in subreddits])
+                results = await asyncio.gather(*[_pull_sub(client, s) for s, _, _ in sub_configs])
 
             for sub, posts in results:
+                min_upv = min_upv_map.get(sub, 15)
                 for post in posts:
                     pid = str(post.get("id") or "").strip()
                     if not pid or pid in seen_ids:
@@ -474,6 +488,12 @@ class ExternalIngestors:
                         continue
                     selftext = html.unescape(str(post.get("selftext") or "")).strip()
                     if selftext in ("[removed]", "[deleted]"):
+                        continue
+
+                    flair = str(post.get("link_flair_text") or "").strip()
+                    if flair and REDDIT_NOISE_FLAIR_RE.search(flair):
+                        continue
+                    if sub == "MachineLearning" and REDDIT_ML_META_GOSSIP_RE.search(f"{title} {selftext[:200]}"):
                         continue
 
                     upvotes = int(post.get("score") or 0)
@@ -498,10 +518,11 @@ class ExternalIngestors:
                     has_repo_or_paper = any(
                         lk["kind"] in ("github", "huggingface", "hf_space", "paper") for lk in links
                     )
-                    # Drop unvetted 0-1 upvote posts and low-upvote personal troubleshooting questions
-                    if upvotes < 15 and not (has_repo_or_paper and upvotes >= 6):
+                    # Enforce strict per-sub upvote bar (especially >=120 on r/singularity unless repo/paper >=50)
+                    repo_floor = 50 if sub == "singularity" else 6
+                    if upvotes < min_upv and not (has_repo_or_paper and upvotes >= repo_floor):
                         continue
-                    if REDDIT_LOW_SIGNAL_HELP_RE.search(title) and upvotes < 50 and not has_repo_or_paper:
+                    if REDDIT_LOW_SIGNAL_HELP_RE.search(title) and upvotes < 60 and not has_repo_or_paper:
                         continue
 
                     seen_ids.add(pid)
@@ -556,23 +577,19 @@ class ExternalIngestors:
         except Exception as e:
             logger.warning(f"Arctic Shift fetch error: {e}")
 
-        # Guarantee balanced representation across all 3 communities, then sort globally
+        # Enforce tight per-community caps (6+4+4+3+3 = <=20 total) so no sub floods the feed
         selected: List[Dict[str, Any]] = []
-        overflow: List[Dict[str, Any]] = []
-        for sub in subreddits:
+        for sub, cap, _ in sub_configs:
             bucket = per_sub_buckets.get(sub, [])
             bucket.sort(key=lambda x: (x.get("signal_score", 0), x["metrics"].get("score", 0)), reverse=True)
-            selected.extend(bucket[:9])
-            overflow.extend(bucket[9:])
-        overflow.sort(key=lambda x: (x.get("signal_score", 0), x["metrics"].get("score", 0)), reverse=True)
-        selected.extend(overflow[: max(0, max_total - len(selected))])
+            selected.extend(bucket[:cap])
         selected.sort(key=lambda x: (x.get("signal_score", 0), x.get("created_at_ts", 0)), reverse=True)
         return selected[:max_total]
 
-    async def _fetch_reddit_via_rss(self) -> List[Dict[str, Any]]:
+    async def _fetch_reddit_via_rss(self, max_total: int = 20) -> List[Dict[str, Any]]:
         proxy = get_system_proxy()
         items: List[Dict[str, Any]] = []
-        url = "https://www.reddit.com/r/LocalLLaMA+StableDiffusion+comfyui/top/.rss?t=day&limit=25"
+        url = "https://www.reddit.com/r/LocalLLaMA+StableDiffusion+comfyui+MachineLearning+singularity/top/.rss?t=day&limit=20"
         try:
             async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=5.5) as client:
                 resp = await client.get(
@@ -637,7 +654,7 @@ class ExternalIngestors:
                     items.append(it)
         except Exception as e:
             logger.warning(f"Reddit RSS parse error: {e}")
-        return items
+        return items[:max_total]
 
     async def fetch_hackernews_show_hn(self, limit: int = 26) -> List[Dict[str, Any]]:
         """

@@ -201,6 +201,8 @@ class SupabaseRadarStore:
             "GitHub 新锐黑马",
             "GitHub 暴涨新库",
             "Reddit r/LocalLLaMA",
+            "Reddit r/MachineLearning",
+            "Reddit r/singularity",
             "X 为你推荐",
         }
         ordered_badges = sorted(
