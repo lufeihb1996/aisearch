@@ -88,11 +88,11 @@ const I18N = {
       AGENT_TOOL: "🤖 Agent/新工具",
       PENDING: "⏳ 待精判",
     },
-    digestCounterFmt: (n, h) => `🏆 今日必读精选 ${n} 条（近 ${h}h 跨源去重）`,
-    digestSections: {
-      HEADLINE: ["🔥 今日重磅 & 模型突破", "新底座、多模态与一手官方发布"],
-      INSIGHT: ["💡 深度新知 & 论文实测", "高票论文、工程长文与社区实测结论"],
-      BUILDER: ["🛠️ 值得上手的新工具", "暴涨开源库、Agent 技能与极客新品"],
+    digestCounterFmt: (n, h) => `🏆 今日必读精选 ${n} 条（近 ${h}h 跨源去重 · 按含金量 #1–#${n} 排序）`,
+    digestRoleShort: {
+      HEADLINE: "🔥 重磅突破",
+      INSIGHT: "💡 深度新知",
+      BUILDER: "🛠️ 新锐工具",
     },
     playLabels: {
       READY_NOW: "🟢 立即可玩/已开源",
@@ -190,11 +190,11 @@ const I18N = {
       AGENT_TOOL: "🤖 Agent / DevTool",
       PENDING: "⏳ Unjudged",
     },
-    digestCounterFmt: (n, h) => `🏆 ${n} Must-Reads (last ${h}h across sources)`,
-    digestSections: {
-      HEADLINE: ["🔥 Major Drops & Models", "Flagship releases, open weights & official lab updates"],
-      INSIGHT: ["💡 Deep Insights & Papers", "Top-voted papers, engineering essays & real benchmarks"],
-      BUILDER: ["🛠️ Builder Tools & Repos", "Surging GitHub repos, agent skills & indie launches"],
+    digestCounterFmt: (n, h) => `🏆 Top ${n} Must-Reads (last ${h}h across sources)`,
+    digestRoleShort: {
+      HEADLINE: "🔥 Major Drop",
+      INSIGHT: "💡 Deep Insight",
+      BUILDER: "🛠️ Builder Tool",
     },
     playLabels: {
       READY_NOW: "🟢 Ready / Open-Source",
@@ -503,28 +503,8 @@ function renderCardsFromState() {
     return;
   }
 
-  if (state.digestMode) {
-    const chunks = [];
-    let lastSec = "";
-    for (const it of state.currentItems) {
-      const sec = it.digest_section || "BUILDER";
-      if (sec !== lastSec) {
-        lastSec = sec;
-        const [secTitle, secSub] = (dict.digestSections && dict.digestSections[sec]) || [sec, ""];
-        chunks.push(
-          `<div class="digest-section-header"><span>${esc(secTitle)}</span><small>${esc(secSub)}</small></div>`
-        );
-      }
-      chunks.push(renderCard(it));
-    }
-    grid.innerHTML = chunks.join("");
-    renderPagination(0, 1, 1, state.pageSize);
-    updateTranslatePageButton();
-    return;
-  }
-
   grid.innerHTML = state.currentItems.map(renderCard).join("");
-  renderPagination(state.total, state.page, state.totalPages, state.pageSize);
+  renderPagination(state.digestMode ? 0 : state.total, state.page, state.totalPages, state.pageSize);
   updateTranslatePageButton();
 }
 
@@ -698,8 +678,27 @@ function extractRawHighlights(it) {
   const lines = String(it.raw_text || "")
     .split(/\r?\n/)
     .map((ln) => ln.trim())
-    .filter((ln) => ln && ln !== rawTitle);
-  return lines.slice(0, 3).map((ln) => (ln.length > 125 ? `${ln.slice(0, 125)}…` : ln));
+    .filter((ln) => ln && ln !== rawTitle && !rawTitle.startsWith(ln.slice(0, 40)));
+  if (lines.length) {
+    return lines.slice(0, 3).map((ln) => (ln.length > 125 ? `${ln.slice(0, 125)}…` : ln));
+  }
+  // Fallback for 1-line link posts (e.g. HN / short X posts) before AI translation runs
+  const fallback = [];
+  const links = it.project_links || [];
+  if (links.length && links[0].label) {
+    fallback.push(
+      state.uiLang === "en"
+        ? `Linked resource: ${localizeLinkLabel(links[0])}`
+        : `关联资源：${links[0].label}（点右上角「🌐 译」提炼核心结论）`
+    );
+  } else {
+    fallback.push(
+      state.uiLang === "en"
+        ? "Single-line post — click '🌐 ZH' on this card to distill key takeaways"
+        : "单行热帖 — 点击卡片右上角「🌐 译」由 AI 结合上下文提炼核心看点"
+    );
+  }
+  return fallback;
 }
 
 function localizeBadge(b) {
@@ -744,8 +743,15 @@ function renderCard(it) {
   const showZh = hasZh && (override ? override === "zh" : state.uiLang === "zh");
 
   const title = showZh ? it.zh_title : it.raw_title || it.zh_title || "Untitled AI Project";
-  const bulletArr = showZh ? it.zh_highlights || [] : extractRawHighlights(it);
+  const zhArr = showZh && Array.isArray(it.zh_highlights) && it.zh_highlights.length ? it.zh_highlights : null;
+  const bulletArr = zhArr || extractRawHighlights(it);
   const highlights = bulletArr.map((h) => `<li>${esc(h)}</li>`).join("");
+  const digestPill =
+    state.digestMode && it.digest_rank
+      ? `<span class="digest-rank-pill">TOP ${Number(it.digest_rank)} · ${esc(
+          (dict.digestRoleShort && dict.digestRoleShort[it.digest_section]) || ""
+        )}</span>`
+      : "";
 
   const proxiedImg = proxyMediaUrl(it.image_url);
   const proxiedVid = proxyMediaUrl(it.video_url);
@@ -806,6 +812,7 @@ function renderCard(it) {
   return `
     <article class="radar-card">
       <div class="card-top">
+        ${digestPill}
         <span class="${scoreCls}">${esc(scoreLabel)}</span>
         ${risingHtml}
         <span class="play-badge play-${esc(playKey)}">${esc(playLabel)}</span>

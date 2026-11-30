@@ -183,7 +183,7 @@ class ExternalIngestors:
                             continue
                         likes = int(rdata.get("likes", 0) or 0)
                         downloads = int(rdata.get("downloads", 0) or 0)
-                        if rtype == "dataset" and likes < 100:
+                        if rtype == "dataset":
                             continue
 
                         author_obj = rdata.get("authorData", {}) or {}
@@ -672,6 +672,7 @@ class ExternalIngestors:
             is_show = bool(re.match(r"^Show HN:\s*", title, flags=re.IGNORECASE)) or badge == "HN 极客手搓"
             clean_title = re.sub(r"^Show HN:\s*", "", title, flags=re.IGNORECASE).strip()
             eff_badge = "HN 极客手搓" if is_show else badge
+            body_summary = story_text[:1100] if story_text else f"Hacker News 热议帖 · ▲ {pts} 赞 · 💬 {comments} 条技术讨论"
 
             it: Dict[str, Any] = {
                 "id": f"hn:{oid}",
@@ -681,7 +682,7 @@ class ExternalIngestors:
                 "author_handle": f"hn/{hit.get('author', '')}",
                 "author_followers": 0,
                 "raw_title": clean_title[:140],
-                "raw_text": f"{title}\n{story_text[:1100]}".strip(),
+                "raw_text": f"{title}\n{body_summary}".strip(),
                 "original_url": target_url or hn_url,
                 "project_links": links,
                 "video_url": "",

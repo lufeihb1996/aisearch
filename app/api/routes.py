@@ -326,6 +326,8 @@ async def daily_digest(hours: int = 24, limit: int = 12) -> Dict[str, Any]:
 
     scored = []
     for it in pool:
+        if str(it.get("id") or "").startswith("hf:dataset:"):
+            continue
         rk = _digest_rank_score(it)
         if rk > 0:
             scored.append((rk, it))
@@ -362,8 +364,10 @@ async def daily_digest(hours: int = 24, limit: int = 12) -> Dict[str, Any]:
         if len(selected) >= safe_limit:
             break
 
-    section_order = {"HEADLINE": 0, "INSIGHT": 1, "BUILDER": 2}
-    selected.sort(key=lambda x: (section_order.get(x.get("digest_section", "BUILDER"), 9), -x.get("digest_rank_score", 0)))
+    # Order strictly #1 -> #12 by composite value so the 2/3-column grid is 100% gapless.
+    selected.sort(key=lambda x: -x.get("digest_rank_score", 0))
+    for idx, it in enumerate(selected, start=1):
+        it["digest_rank"] = idx
 
     return {
         "ok": True,
