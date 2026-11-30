@@ -240,7 +240,8 @@ function esc(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function updateCounts(sc) {
@@ -585,7 +586,13 @@ function renderMetrics(item) {
 
 function proxyMediaUrl(rawUrl) {
   if (!rawUrl) return "";
-  return `/api/media?url=${encodeURIComponent(rawUrl)}`;
+  // encodeURIComponent leaves ' ( ) * ! ~ untouched; percent-encode them too so the result
+  // only contains [A-Za-z0-9%._-] and can never break out of quoted HTML/inline-JS contexts.
+  const encoded = encodeURIComponent(rawUrl).replace(
+    /['()*!~]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `/api/media?url=${encoded}`;
 }
 
 function extractRawHighlights(it) {
