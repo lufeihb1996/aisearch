@@ -206,7 +206,7 @@ const state = {
   videoOnly: false,
   q: "",
   sort: "combo",
-  hours: 72,
+  hours: 24,
   page: 1,
   pageSize: 10,
   total: 0,
