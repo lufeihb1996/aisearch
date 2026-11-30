@@ -34,6 +34,9 @@ const I18N = {
     sortScore: "排序：纯 Jev 技术分 (高 → 低)",
     sortBookmarks: "排序：干货收藏密度 / Star",
     sortLatest: "排序：发布时间最新",
+    sortRising: "排序：🚀 正在飙升 (涨速 · 小众优先)",
+    risingBadge: (g) => `🚀 +${g}/小时`,
+    risingTitle: "最近两次扫描之间的热度增速（星标 / 点赞 / 分数）",
     loadingFeed: "正在连接情报库...",
     btnCancel: "取消",
     authTitle: "管理员登录",
@@ -124,6 +127,9 @@ const I18N = {
     sortScore: "Sort: Pure Jev Score (High → Low)",
     sortBookmarks: "Sort: Save Density / Stars",
     sortLatest: "Sort: Latest Published",
+    sortRising: "Sort: 🚀 Rising Fast (growth · small first)",
+    risingBadge: (g) => `🚀 +${g}/h`,
+    risingTitle: "Heat gained per hour between the last two scans (stars / likes / points)",
     loadingFeed: "Connecting to intelligence database...",
     btnCancel: "Cancel",
     authTitle: "Admin Sign In",
@@ -623,6 +629,14 @@ function renderCard(it) {
   const finalScore = it.jev_evaluated ? Math.round(it.jev_score) : Math.round(it.signal_score);
   const scoreCls = finalScore >= 78 ? "score-badge high" : "score-badge";
   const scoreLabel = it.jev_evaluated ? dict.scoreJev(finalScore) : dict.scoreSig(finalScore);
+  const growth = Number(it.growth_per_hour) || 0;
+  const risingFresh = Number(it.growth_updated_at) * 1000 > Date.now() - 48 * 3600 * 1000;
+  const risingHtml =
+    growth > 0 && risingFresh
+      ? `<span class="rising-badge" title="${esc(dict.risingTitle)}">${esc(
+          dict.risingBadge(growth >= 10 ? Math.round(growth) : growth.toFixed(1))
+        )}</span>`
+      : "";
 
   const playKey = it.jev_playability || "PENDING";
   const playLabel = dict.playLabels[playKey] || playKey;
@@ -701,6 +715,7 @@ function renderCard(it) {
     <article class="radar-card">
       <div class="card-top">
         <span class="${scoreCls}">${esc(scoreLabel)}</span>
+        ${risingHtml}
         <span class="play-badge play-${esc(playKey)}">${esc(playLabel)}</span>
         <span class="cat-tag">${esc(catLabel)}</span>
         ${badges}
@@ -947,10 +962,13 @@ async function triggerScan() {
     const zhCnt = d.zh_distilled ?? 0;
     const zhSuffixEn = zhCnt > 0 ? ` · ZH distilled ${zhCnt}` : "";
     const zhSuffixZh = zhCnt > 0 ? ` · 按赛道中文提炼 ${zhCnt} 条` : "";
+    const heur = d.jev_heuristic ?? 0;
+    const heurEn = heur > 0 ? ` · ${heur} fell back to keyword guess (will retry)` : "";
+    const heurZh = heur > 0 ? ` · ${heur} 条 Jev 调用失败暂用关键词估分（下次自动重评）` : "";
     log.textContent =
       state.uiLang === "en"
-        ? `✅ Scan complete (${d.elapsed_sec}s): Fetched ${d.total_fetched} · New ${d.new_inserted} · Rescued links ${d.rescued_comment_links} · Jev judged ${d.jev_judged} (${newJ} new + ${oldJ} backlog, filtered ${d.noise_filtered} noise)${zhSuffixEn}`
-        : `✅ 扫描完成 (${d.elapsed_sec}s)：抓回 ${d.total_fetched} 条 · 新增入库 ${d.new_inserted} 条 · 抠出隐藏链接 ${d.rescued_comment_links} 个 · Jev 精判 ${d.jev_judged} 条 (优先评新帖 ${newJ} 条 + 补评旧帖 ${oldJ} 条，剔除水贴 ${d.noise_filtered} 条)${zhSuffixZh}`;
+        ? `✅ Scan complete (${d.elapsed_sec}s): Fetched ${d.total_fetched} · New ${d.new_inserted} · Rescued links ${d.rescued_comment_links} · Jev judged ${d.jev_judged} (${newJ} new + ${oldJ} backlog, filtered ${d.noise_filtered} noise)${heurEn}${zhSuffixEn}`
+        : `✅ 扫描完成 (${d.elapsed_sec}s)：抓回 ${d.total_fetched} 条 · 新增入库 ${d.new_inserted} 条 · 抠出隐藏链接 ${d.rescued_comment_links} 个 · Jev 精判 ${d.jev_judged} 条 (优先评新帖 ${newJ} 条 + 补评旧帖 ${oldJ} 条，剔除水贴 ${d.noise_filtered} 条)${heurZh}${zhSuffixZh}`;
     updateCounts(d.source_counts);
     state.page = 1;
     await loadItems();

@@ -1,14 +1,37 @@
 import asyncio
 import json
 import logging
+import math
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, NamedTuple, Tuple
 import httpx
 from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul, Score
 
 from app.core.config import get_openrouter_api_key, get_system_proxy, get_typesafe_api_key, settings
 
 logger = logging.getLogger(__name__)
+
+OFFICIAL = "official"
+HEURISTIC = "heuristic"
+
+
+class JevResult(NamedTuple):
+    category: str
+    playability: str
+    score: float
+    hype_prob: float
+    source: str  # "official" (TypeSafe answered) or "heuristic" (keyword fallback, retried later)
+
+
+def _num_or_default(value: Any, default: float) -> float:
+    """0 is a real answer; only a missing / non-numeric value falls back to the default."""
+    if value is None:
+        return default
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    return num if math.isfinite(num) else default
 
 
 class JevJudgeService:
@@ -27,6 +50,10 @@ class JevJudgeService:
             "has_demo_video": bool(item.get("video_url")),
             "metrics": item.get("metrics", {}),
         }
+        evidence = (item.get("project_evidence") or "").strip()
+        if evidence:
+            # README / model-card excerpt fetched from the linked repo, so Jev judges the project itself.
+            state["project_evidence"] = evidence[:1500]
 
         questions = {
             "category": Choice(
@@ -73,11 +100,12 @@ class JevJudgeService:
         score_ans = resp.answers.get("utility_score")
         hype_ans = resp.answers.get("is_hype_bait")
 
-        category = getattr(cat_ans, "choice", "WILD_PROJECT") or "WILD_PROJECT"
-        playability = getattr(play_ans, "choice", "DEMO_PAPER") or "DEMO_PAPER"
-        raw_score = float(getattr(score_ans, "score", 2.5) or 2.5)  # 0.0 to 4.0
-        jev_score = min(99.0, max(15.0, round((raw_score / 4.0) * 100.0, 1)))
-        hype_prob = round(float(getattr(hype_ans, "noul", 0.18) or 0.18) * 100.0, 1)
+        category = getattr(cat_ans, "choice", None) or "WILD_PROJECT"
+        playability = getattr(play_ans, "choice", None) or "DEMO_PAPER"
+        raw_score = _num_or_default(getattr(score_ans, "score", None), 2.5)  # 0.0 to 4.0; 0 stays 0
+        jev_score = min(99.0, max(0.0, round((raw_score / 4.0) * 100.0, 1)))
+        raw_hype = _num_or_default(getattr(hype_ans, "noul", None), 0.18)  # 0.0 to 1.0; 0 stays 0
+        hype_prob = round(min(1.0, max(0.0, raw_hype)) * 100.0, 1)
         return category, playability, jev_score, hype_prob
 
     @staticmethod
@@ -101,11 +129,18 @@ class JevJudgeService:
         score = min(95.0, max(45.0, float(item.get("signal_score", 60.0))))
         return cat, play, score, 15.0
 
-    async def evaluate_batch(self, items: List[Dict[str, Any]]) -> Dict[str, Tuple[str, str, float, float]]:
+    async def evaluate_batch(self, items: List[Dict[str, Any]]) -> Dict[str, JevResult]:
+        """
+        Returns {item_id: JevResult}. Keyword-fallback results are tagged HEURISTIC so the
+        database keeps them out of the "already judged" set and retries them on the next scan.
+        """
         if not items:
             return {}
-        results: Dict[str, Tuple[str, str, float, float]] = {}
+        results: Dict[str, JevResult] = {}
         api_key = get_typesafe_api_key()
+
+        def _fallback(it: Dict[str, Any]) -> JevResult:
+            return JevResult(*self._fallback_heuristic_judge(it), source=HEURISTIC)
 
         if api_key:
             sem = asyncio.Semaphore(16)
@@ -114,13 +149,14 @@ class JevJudgeService:
                     async def _worker(it: Dict[str, Any]) -> None:
                         async with sem:
                             try:
-                                results[it["id"]] = await asyncio.wait_for(
+                                values = await asyncio.wait_for(
                                     self._evaluate_single_with_official_jev(client, it),
                                     timeout=11.0,
                                 )
+                                results[it["id"]] = JevResult(*values, source=OFFICIAL)
                             except Exception as e:
                                 logger.warning(f"Official Jev item eval fallback ({it['id']}): {e}")
-                                results[it["id"]] = self._fallback_heuristic_judge(it)
+                                results[it["id"]] = _fallback(it)
 
                     await asyncio.gather(*[_worker(it) for it in items])
                 return results
@@ -128,7 +164,8 @@ class JevJudgeService:
                 logger.error(f"Official TypeSafe client batch error: {e}")
 
         for it in items:
-            results[it["id"]] = self._fallback_heuristic_judge(it)
+            if it["id"] not in results:
+                results[it["id"]] = _fallback(it)
         return results
 
     @staticmethod

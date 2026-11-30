@@ -21,8 +21,9 @@ from app.core.config import (
 )
 from app.core.database import radar_db
 from app.core.supabase_store import supabase_store
+from app.services.evidence_service import attach_project_evidence
 from app.services.external_ingestors import UA, external_ingestors
-from app.services.jev_judge_service import jev_judge
+from app.services.jev_judge_service import OFFICIAL, jev_judge
 from app.services.ranker_service import compute_signal_score, derive_canonical_key
 from app.services.x_ingestor import x_ingestor
 
@@ -350,23 +351,25 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
         preferred_sources=list(enabled),
         priority_ids=new_ids,
     )
+    evidence_attached = await attach_project_evidence(to_judge)
     judged_map = await jev_judge.evaluate_batch(to_judge)
     radar_db.bulk_update_jev_evaluations(judged_map)
 
+    official = {iid: r for iid, r in judged_map.items() if r.source == OFFICIAL}
     noise_filtered = 0
     new_judged_count = 0
-    for item_id, (cat, _play, _jscore, hype) in judged_map.items():
+    for item_id, r in official.items():
         if item_id in new_id_set:
             new_judged_count += 1
-        if cat == "NOISE" or hype >= 75.0:
+        if r.category == "NOISE" or r.hype_prob >= 75.0:
             noise_filtered += 1
 
     zh_distilled_count = 0
     if is_admin and (time.time() - t0) < 44.0:
         fresh_high_ids = [
             iid
-            for iid, (cat, _play, jscore, hype) in judged_map.items()
-            if cat != "NOISE" and hype < 72.0 and jscore >= 70.0
+            for iid, r in official.items()
+            if r.category != "NOISE" and r.hype_prob < 72.0 and r.score >= 70.0
         ]
         to_translate = radar_db.get_untranslated_approved(
             limit=16,
@@ -392,9 +395,11 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
         "total_fetched": len(all_raw),
         "new_inserted": inserted,
         "rescued_comment_links": rescued_links_count,
-        "jev_judged": len(judged_map),
+        "jev_judged": len(official),
+        "jev_heuristic": len(judged_map) - len(official),
+        "jev_evidence_attached": evidence_attached,
         "jev_judged_new": new_judged_count,
-        "jev_judged_backlog": max(0, len(judged_map) - new_judged_count),
+        "jev_judged_backlog": max(0, len(official) - new_judged_count),
         "noise_filtered": noise_filtered,
         "zh_distilled": zh_distilled_count,
         "admin_auto_translated": bool(is_admin),

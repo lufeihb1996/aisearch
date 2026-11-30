@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     TWITTER_AUTH_TOKEN: Optional[str] = None
     TWITTER_CT0: Optional[str] = None
 
+    # Jev cost filter: only items with initial signal >= this, discovered within N hours, are sent to TypeSafe.
+    # (Measured 11-30: signal < 55 yields ~3% good items vs ~12% above.) Low-signal unscored items are hidden by default.
+    JEV_MIN_SIGNAL: float = 55.0
+    JEV_MAX_AGE_HOURS: int = 72
+
 
 settings = Settings()
 

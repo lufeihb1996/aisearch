@@ -11,6 +11,7 @@ from app.core.config import (
     get_supabase_server_key,
     get_supabase_url,
     get_system_proxy,
+    settings,
 )
 
 logger = logging.getLogger(__name__)
@@ -172,6 +173,8 @@ class SupabaseRadarStore:
                 "p_limit": int(limit or 28),
                 "p_sources": list(preferred_sources) if preferred_sources else None,
                 "p_priority_ids": clean_prio if clean_prio else None,
+                "p_min_signal": float(settings.JEV_MIN_SIGNAL),
+                "p_max_age_hours": int(settings.JEV_MAX_AGE_HOURS),
             },
         )
         resp.raise_for_status()
@@ -257,47 +260,25 @@ class SupabaseRadarStore:
         resp.raise_for_status()
         return [self._normalize_row(r) for r in (resp.json() or [])]
 
-    def bulk_update_jev_evaluations(
-        self, judged_map: Dict[str, Tuple[str, str, float, float]]
-    ) -> None:
+    def bulk_update_jev_evaluations(self, judged_map: Dict[str, Any]) -> None:
+        """judged_map values: JevResult(category, playability, score, hype_prob, source)."""
         if not judged_map:
             return
         payload = [
             {
                 "id": item_id,
-                "category": cat,
-                "playability": play,
-                "score": round(float(jscore), 1),
-                "hype_prob": round(float(hype), 1),
+                "category": r.category,
+                "playability": r.playability,
+                "score": round(float(r.score), 1),
+                "hype_prob": round(float(r.hype_prob), 1),
+                "evaluation_source": r.source,
             }
-            for item_id, (cat, play, jscore, hype) in judged_map.items()
+            for item_id, r in judged_map.items()
         ]
         resp = self._get_client().post(
             self._rest_url("rpc/radar_bulk_update_jev"),
             headers=self._headers(),
             json={"p_evals": payload},
-        )
-        resp.raise_for_status()
-
-    def update_jev_evaluation(
-        self,
-        item_id: str,
-        category: str,
-        playability: str,
-        score: float,
-        hype_prob: float,
-    ) -> None:
-        resp = self._get_client().patch(
-            self._rest_url("radar_items"),
-            params={"id": f"eq.{item_id}"},
-            headers=self._headers({"Prefer": "return=minimal"}),
-            json={
-                "jev_category": category,
-                "jev_playability": playability,
-                "jev_score": round(float(score), 1),
-                "jev_hype_prob": round(float(hype_prob), 1),
-                "jev_evaluated": 1,
-            },
         )
         resp.raise_for_status()
 
@@ -398,6 +379,7 @@ class SupabaseRadarStore:
                 "p_hours": int(hours or 0),
                 "p_page": int(page or 1),
                 "p_page_size": int(page_size or 10),
+                "p_min_signal": float(settings.JEV_MIN_SIGNAL),
             },
         )
         resp.raise_for_status()
