@@ -91,7 +91,7 @@ class SupabaseRadarStore:
         if not get_supabase_server_key() and not current_user_jwt.get():
             return {}
         now = time.time()
-        if not force and (now - self._settings_synced_at) < 45.0:
+        if not force and (now - self._settings_synced_at) < 300.0:
             return {}
         try:
             resp = self._get_client().get(

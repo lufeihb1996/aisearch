@@ -103,27 +103,44 @@ async def _fetch_excerpt(client: httpx.AsyncClient, url: str) -> str:
 
 async def attach_project_evidence(items: List[Dict[str, Any]]) -> int:
     """Adds item["project_evidence"] in place for items with a supported repo link. Returns count."""
-    targets = [(it, url) for it in items if (url := pick_evidence_link(it))]
-    if not targets:
-        return 0
-    sem = asyncio.Semaphore(CONCURRENCY)
-    attached = 0
-
-    async with httpx.AsyncClient(
-        proxy=get_system_proxy(), follow_redirects=False, headers={"User-Agent": "AI-Tech-Radar/1.2"}
-    ) as client:
-        async def _one(it: Dict[str, Any], url: str) -> None:
-            nonlocal attached
-            async with sem:
-                excerpt = await _fetch_excerpt(client, url)
-            if excerpt:
-                it["project_evidence"] = excerpt
-                attached += 1
-
+    async with evidence_preparer() as prepare:
         try:
-            await asyncio.wait_for(
-                asyncio.gather(*[_one(it, url) for it, url in targets]), timeout=TOTAL_BUDGET_SEC
-            )
+            await asyncio.wait_for(asyncio.gather(*[prepare(it) for it in items]), timeout=TOTAL_BUDGET_SEC)
         except asyncio.TimeoutError:
-            logger.info("evidence budget reached; judging with what we have (%d/%d)", attached, len(targets))
-    return attached
+            logger.info("evidence budget reached")
+    return sum(1 for it in items if it.get("project_evidence"))
+
+
+class evidence_preparer:
+    """
+    Async context manager yielding `prepare(item)`, which attaches a README excerpt to one item.
+    Lets the judge pipeline fetch evidence per item and score it right away, instead of
+    waiting for every README before the first score starts.
+    """
+
+    def __init__(self) -> None:
+        self._client: Optional[httpx.AsyncClient] = None
+        self._sem = asyncio.Semaphore(CONCURRENCY)
+
+    async def __aenter__(self):
+        self._client = httpx.AsyncClient(
+            proxy=get_system_proxy(), follow_redirects=False, headers={"User-Agent": "AI-Tech-Radar/1.2"}
+        )
+        return self.prepare
+
+    async def __aexit__(self, *exc) -> bool:
+        if self._client is not None:
+            await self._client.aclose()
+        return False
+
+    async def prepare(self, item: Dict[str, Any]) -> None:
+        url = pick_evidence_link(item)
+        if not url or self._client is None:
+            return
+        try:
+            async with self._sem:
+                excerpt = await asyncio.wait_for(_fetch_excerpt(self._client, url), timeout=PER_REQUEST_TIMEOUT + 0.5)
+        except asyncio.TimeoutError:
+            return
+        if excerpt:
+            item["project_evidence"] = excerpt

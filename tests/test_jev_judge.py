@@ -81,6 +81,28 @@ class JevBatchSourceTests(unittest.TestCase):
             res = asyncio.run(JevJudgeService().evaluate_batch([dict(ITEM)]))
         self.assertEqual(res["gh:a/b"].source, HEURISTIC)
 
+    def test_prepare_runs_per_item_before_judging(self):
+        client = FakeClient(_answers(3, 0.1))
+
+        async def prepare(it):
+            await asyncio.sleep(0)
+            it["project_evidence"] = "README excerpt"
+
+        with patch.object(judge_mod, "get_typesafe_api_key", return_value="k"), \
+             patch.object(judge_mod, "AsyncTypeSafeClient", return_value=client):
+            res = asyncio.run(JevJudgeService().evaluate_batch([dict(ITEM)], prepare=prepare))
+        self.assertEqual(res["gh:a/b"].source, OFFICIAL)
+        self.assertEqual(client.last_state["project_evidence"], "README excerpt")
+
+    def test_failing_prepare_does_not_block_scoring(self):
+        async def prepare(it):
+            raise RuntimeError("network down")
+
+        with patch.object(judge_mod, "get_typesafe_api_key", return_value="k"), \
+             patch.object(judge_mod, "AsyncTypeSafeClient", return_value=FakeClient(_answers(2, 0.1))):
+            res = asyncio.run(JevJudgeService().evaluate_batch([dict(ITEM)], prepare=prepare))
+        self.assertEqual(res["gh:a/b"].source, OFFICIAL)
+
 
 if __name__ == "__main__":
     unittest.main()

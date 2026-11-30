@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 import secrets
 import time
@@ -21,7 +22,7 @@ from app.core.config import (
 )
 from app.core.database import radar_db
 from app.core.supabase_store import supabase_store
-from app.services.evidence_service import attach_project_evidence
+from app.services.evidence_service import evidence_preparer
 from app.services.external_ingestors import UA, external_ingestors
 from app.services.jev_judge_service import OFFICIAL, jev_judge
 from app.services.ranker_service import compute_signal_score, derive_canonical_key
@@ -42,6 +43,8 @@ async def _bind_request_jwt(request: Request) -> None:
 
 
 router = APIRouter(prefix="/api", tags=["Radar"], dependencies=[Depends(_bind_request_jwt)])
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_MEDIA_HOSTS = (
     "twimg.com",
@@ -276,13 +279,19 @@ async def list_items(
 
 @router.post("/scan")
 async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
-    is_admin = await _is_admin_authenticated(request)
-    if is_supabase_enabled():
-        supabase_store.sync_runtime_settings(force=False)
-    t0 = time.time()
+    t_start = time.time()
+    timings: Dict[str, float] = {}
+    _last = [t_start]
+
+    def _mark(name: str) -> None:
+        now = time.time()
+        timings[name] = round(now - _last[0], 2)
+        _last[0] = now
+
     enabled = set(req.sources or [])
     tasks: Dict[str, Any] = {}
 
+    # 1) Public sources need no keys: start them immediately.
     if "huggingface" in enabled:
         tasks["huggingface"] = asyncio.create_task(external_ingestors.fetch_huggingface_trending(limit=20))
     if "github" in enabled:
@@ -291,16 +300,51 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
         tasks["reddit"] = asyncio.create_task(external_ingestors.fetch_reddit_communities())
     if "hackernews" in enabled:
         tasks["hackernews"] = asyncio.create_task(external_ingestors.fetch_hackernews_show_hn(limit=18))
-    if "x" in enabled and x_ingestor.is_configured():
+
+    # 2) Meanwhile verify the admin and load keys (X cookies / TypeSafe) from Supabase.
+    admin_task = asyncio.create_task(_is_admin_authenticated(request))
+    if is_supabase_enabled():
+        try:
+            await asyncio.to_thread(supabase_store.sync_runtime_settings, False)
+        except Exception as exc:
+            logger.warning("settings sync failed: %s", type(exc).__name__)
+    _mark("load_settings")
+    t0 = time.time()
+
+    # 3) X needs the cookies loaded above.
+    x_on = "x" in enabled and x_ingestor.is_configured()
+    if x_on:
         tasks["x_home"] = asyncio.create_task(x_ingestor.fetch_personal_feeds(pages_for_you=2, pages_following=2))
         tasks["x_open"] = asyncio.create_task(x_ingestor.fetch_open_launches())
         tasks["_known_x"] = asyncio.create_task(asyncio.to_thread(radar_db.get_known_ids, "x:", 5000))
 
+        # Hot-term search only needs HF + GitHub results, so it starts as soon as those two finish
+        # instead of waiting for the (slow) X timelines.
+        async def _reverse_search() -> List[Dict[str, Any]]:
+            terms: List[str] = []
+            for name in ("huggingface", "github"):
+                if name in tasks:
+                    try:
+                        res = await tasks[name]
+                    except Exception:
+                        continue
+                    for r in (res or [])[:6]:
+                        head = (r.get("raw_title") or "").split(":")[0].split("(")[0].strip()
+                        if head:
+                            terms.append(head)
+            try:
+                known = await tasks["_known_x"]
+            except Exception:
+                known = set()
+            return await x_ingestor.fetch_reverse_hot_terms(terms, known)
+
+        tasks["_x_rev"] = asyncio.create_task(_reverse_search())
+
     fetched_by_source: Dict[str, int] = {}
     all_raw: List[Dict[str, Any]] = []
-    hot_terms_for_x: List[str] = []
     known_x: set = set()
     x_open_raw: List[Dict[str, Any]] = []
+    x_rev_raw: List[Dict[str, Any]] = []
 
     if tasks:
         done_values = await asyncio.gather(*tasks.values(), return_exceptions=True)
@@ -313,20 +357,19 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
                 if isinstance(res, list):
                     x_open_raw = res
                 continue
+            if name == "_x_rev":
+                if isinstance(res, list):
+                    x_rev_raw = res
+                continue
             if isinstance(res, list):
                 fetched_by_source[name] = len(res)
                 all_raw.extend(res)
-                if name in ("huggingface", "github"):
-                    for r in res[:6]:
-                        title_head = (r.get("raw_title") or "").split(":")[0].split("(")[0].strip()
-                        if title_head:
-                            hot_terms_for_x.append(title_head)
             else:
                 fetched_by_source[name] = 0
+    _mark("fetch_sources")
 
-    if "x" in enabled and x_ingestor.is_configured():
-        x_rev = await x_ingestor.fetch_reverse_hot_terms(hot_terms_for_x, known_x)
-        x_merged = {it["id"]: it for it in [*x_open_raw, *x_rev] if it["id"] not in known_x}
+    if x_on:
+        x_merged = {it["id"]: it for it in [*x_open_raw, *x_rev_raw] if it["id"] not in known_x}
         x_extra = list(x_merged.values())
         fetched_by_source["x_search"] = len(x_extra)
         all_raw.extend(x_extra)
@@ -343,17 +386,24 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
                 it["signal_score"] = compute_signal_score(it)
                 rescued_links_count += len(rescued_map[it["id"]])
 
+    _mark("x_reply_rescue")
     inserted, new_ids = radar_db.upsert_raw_items(all_raw)
     new_id_set = set(new_ids)
+    _mark("db_upsert")
 
     to_judge = radar_db.get_unevaluated_top(
         limit=req.max_judge,
         preferred_sources=list(enabled),
         priority_ids=new_ids,
     )
-    evidence_attached = await attach_project_evidence(to_judge)
-    judged_map = await jev_judge.evaluate_batch(to_judge)
+    _mark("db_pick_queue")
+    # README fetch and Jev scoring are pipelined per item (no waiting for every README first).
+    async with evidence_preparer() as prepare:
+        judged_map = await jev_judge.evaluate_batch(to_judge, prepare=prepare)
+    evidence_attached = sum(1 for it in to_judge if it.get("project_evidence"))
+    _mark("evidence_and_jev")
     radar_db.bulk_update_jev_evaluations(judged_map)
+    _mark("db_save_scores")
 
     official = {iid: r for iid, r in judged_map.items() if r.source == OFFICIAL}
     noise_filtered = 0
@@ -364,6 +414,7 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
         if r.category == "NOISE" or r.hype_prob >= 75.0:
             noise_filtered += 1
 
+    is_admin = await admin_task
     zh_distilled_count = 0
     if is_admin and (time.time() - t0) < 44.0:
         fresh_high_ids = [
@@ -386,11 +437,15 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
                 radar_db.bulk_update_translations(zh_map)
                 zh_distilled_count = len(zh_map)
 
-    elapsed = round(time.time() - t0, 1)
+    _mark("translate")
     latest_view = radar_db.query_items(page=1, page_size=1)
+    _mark("db_counts")
+    elapsed = round(time.time() - t_start, 1)
+    print(f"[scan] total={elapsed}s fetched={len(all_raw)} judged={len(judged_map)} timings={timings}", flush=True)
     return {
         "ok": True,
         "elapsed_sec": elapsed,
+        "timings": timings,
         "fetched_by_source": fetched_by_source,
         "total_fetched": len(all_raw),
         "new_inserted": inserted,

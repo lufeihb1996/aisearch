@@ -3,7 +3,7 @@ import json
 import logging
 import math
 import re
-from typing import Any, Dict, List, NamedTuple, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, NamedTuple, Optional, Tuple
 import httpx
 from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul, Score
 
@@ -129,10 +129,17 @@ class JevJudgeService:
         score = min(95.0, max(45.0, float(item.get("signal_score", 60.0))))
         return cat, play, score, 15.0
 
-    async def evaluate_batch(self, items: List[Dict[str, Any]]) -> Dict[str, JevResult]:
+    async def evaluate_batch(
+        self,
+        items: List[Dict[str, Any]],
+        prepare: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
+    ) -> Dict[str, JevResult]:
         """
         Returns {item_id: JevResult}. Keyword-fallback results are tagged HEURISTIC so the
         database keeps them out of the "already judged" set and retries them on the next scan.
+
+        `prepare(item)` (optional) runs per item right before it is judged, e.g. to attach a
+        README excerpt, so each item is scored as soon as its own evidence arrives.
         """
         if not items:
             return {}
@@ -147,6 +154,11 @@ class JevJudgeService:
             try:
                 async with AsyncTypeSafeClient(api_key=api_key) as client:
                     async def _worker(it: Dict[str, Any]) -> None:
+                        if prepare is not None:
+                            try:
+                                await prepare(it)
+                            except Exception as e:  # evidence is optional
+                                logger.debug(f"prepare skipped ({it['id']}): {e}")
                         async with sem:
                             try:
                                 values = await asyncio.wait_for(
