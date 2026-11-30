@@ -13,6 +13,7 @@ from app.services.ranker_service import (
     compute_signal_score,
     derive_canonical_key,
     is_obvious_spam_or_offtopic,
+    is_chinese_post,
     needs_reply_link_rescue,
 )
 
@@ -253,6 +254,10 @@ class XIngestor:
         # Strip trailing t.co links from display text
         clean_text = re.sub(r"https?://t\.co/[A-Za-z0-9]+", "", full_text).strip()
 
+        # Skip Chinese-language posts entirely (judged on the author's own words, before quote merging).
+        if settings.X_EXCLUDE_CHINESE and is_chinese_post(clean_text, legacy.get("lang")):
+            return None
+
         links, video_url, image_url = cls._extract_media_and_urls(raw_res)
 
         # Penetrate Quote Tweet! If author quoted a launch tweet, merge its text, links, and demo video!
@@ -421,6 +426,8 @@ class XIngestor:
         async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=8.5) as client:
             async def _one_query(raw_q: str, badge: str) -> None:
                 qid, feats = self._get_op("SearchTimeline")
+                if settings.X_EXCLUDE_CHINESE and "-lang:zh" not in raw_q:
+                    raw_q = f"{raw_q} -lang:zh"  # ask X to skip Chinese results server-side
                 variables = {
                     "rawQuery": raw_q,
                     "count": 25,

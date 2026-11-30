@@ -82,6 +82,26 @@ def derive_canonical_key(fallback_id: str, project_links: List[Dict[str, str]]) 
     return fallback_id
 
 
+_HAN_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
+_KANA_HANGUL_RE = re.compile(r"[\u3040-\u30ff\uac00-\ud7af]")
+_URL_RE = re.compile(r"https?://\S+")
+
+
+def is_chinese_post(text: str, lang: Optional[str] = None) -> bool:
+    """
+    True for Chinese-language posts. Uses X's own `lang` tag first, then a character check:
+    enough Han characters and no Japanese kana / Korean hangul (so Japanese posts are kept).
+    """
+    if (lang or "").lower().startswith("zh"):
+        return True
+    body = _URL_RE.sub("", text or "")
+    if _KANA_HANGUL_RE.search(body):
+        return False
+    han = len(_HAN_RE.findall(body))
+    visible = len(re.sub(r"\s", "", body))
+    return han >= 6 and visible > 0 and han / visible >= 0.2
+
+
 def is_obvious_spam_or_offtopic(text: str, source: str) -> bool:
     if not text or len(text.strip()) < 12:
         return True

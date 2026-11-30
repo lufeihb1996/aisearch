@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     JEV_MIN_SIGNAL: float = 55.0
     JEV_MAX_AGE_HOURS: int = 72
 
+    # Do not collect Chinese-language posts from X (timelines and searches).
+    X_EXCLUDE_CHINESE: bool = True
+
 
 settings = Settings()
 
