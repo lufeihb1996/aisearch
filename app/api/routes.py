@@ -415,40 +415,15 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
     _mark("load_settings")
     t0 = time.time()
 
-    # 3) X needs the cookies loaded above.
+    # 3) X personal timelines (For You 2p + Following 2p) + known IDs for 1st-reply link rescue.
     x_on = "x" in enabled and x_ingestor.is_configured()
     if x_on:
         tasks["x_home"] = asyncio.create_task(x_ingestor.fetch_personal_feeds(pages_for_you=2, pages_following=2))
-        tasks["x_open"] = asyncio.create_task(x_ingestor.fetch_open_launches())
         tasks["_known_x"] = asyncio.create_task(asyncio.to_thread(radar_db.get_known_ids, "x:", 5000))
-
-        # Hot-term search only needs HF + GitHub results, so it starts as soon as those two finish
-        # instead of waiting for the (slow) X timelines.
-        async def _reverse_search() -> List[Dict[str, Any]]:
-            terms: List[str] = []
-            for name in ("huggingface", "github"):
-                if name in tasks:
-                    try:
-                        res = await tasks[name]
-                    except Exception:
-                        continue
-                    for r in (res or [])[:6]:
-                        head = (r.get("raw_title") or "").split(":")[0].split("(")[0].strip()
-                        if head:
-                            terms.append(head)
-            try:
-                known = await tasks["_known_x"]
-            except Exception:
-                known = set()
-            return await x_ingestor.fetch_reverse_hot_terms(terms, known)
-
-        tasks["_x_rev"] = asyncio.create_task(_reverse_search())
 
     fetched_by_source: Dict[str, int] = {}
     all_raw: List[Dict[str, Any]] = []
     known_x: set = set()
-    x_open_raw: List[Dict[str, Any]] = []
-    x_rev_raw: List[Dict[str, Any]] = []
 
     if tasks:
         done_values = await asyncio.gather(*tasks.values(), return_exceptions=True)
@@ -457,26 +432,12 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
                 if isinstance(res, set):
                     known_x = res
                 continue
-            if name == "x_open":
-                if isinstance(res, list):
-                    x_open_raw = res
-                continue
-            if name == "_x_rev":
-                if isinstance(res, list):
-                    x_rev_raw = res
-                continue
             if isinstance(res, list):
                 fetched_by_source[name] = len(res)
                 all_raw.extend(res)
             else:
                 fetched_by_source[name] = 0
     _mark("fetch_sources")
-
-    if x_on:
-        x_merged = {it["id"]: it for it in [*x_open_raw, *x_rev_raw] if it["id"] not in known_x}
-        x_extra = list(x_merged.values())
-        fetched_by_source["x_search"] = len(x_extra)
-        all_raw.extend(x_extra)
 
     all_raw.sort(key=lambda x: float(x.get("signal_score", 0.0)), reverse=True)
     rescued_links_count = 0
