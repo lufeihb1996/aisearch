@@ -157,8 +157,20 @@ summary {
 .sources-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 16px;
   flex-wrap: wrap;
+}
+
+.quick-views-group,
+.sources-scroll-rail {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mini-checks-row {
+  display: contents;
 }
 
 .row-label {
@@ -942,30 +954,59 @@ input:focus {
   font-weight: 600;
 }
 
+/* Floating Back-to-Top Pill */
+.back-top-fab {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  background: rgba(18, 23, 34, 0.88);
+  color: #e2e8f0;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 999px;
+  padding: 8px 14px;
+  min-height: 38px;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition: opacity 0.18s, transform 0.15s;
+}
+
+.back-top-fab.hidden {
+  display: none;
+}
+
 /* Touch feedback on iOS / touch devices */
 @media (hover: none) {
   .btn-scan:active:not(:disabled),
   .btn-translate-page:active:not(:disabled),
   .btn-ghost:active,
+  .tab:active,
   .chip:active,
   .source-toggle:active,
+  .mini-check:active,
   .link-btn:active,
   .card-tr-btn:active,
   .card-raw-btn:active,
+  .read-btn:active,
   .star-btn:active,
+  .back-top-fab:active,
   .page-btn:active:not(:disabled) {
     transform: scale(0.97);
     opacity: 0.9;
   }
 }
 
-/* iPhone & Mobile Adaptation */
+/* iPhone & Mobile Adaptation (iOS Safari + Home Screen Standalone PWA) */
 @media (max-width: 768px) {
   .app-shell {
-    padding-top: max(12px, env(safe-area-inset-top));
-    padding-right: max(12px, env(safe-area-inset-right));
-    padding-bottom: calc(30px + env(safe-area-inset-bottom));
-    padding-left: max(12px, env(safe-area-inset-left));
+    padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 34px);
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
   }
 
   /* Compact single-row header */
@@ -1007,7 +1048,8 @@ input:focus {
   }
 
   .lang-btn {
-    padding: 5px 8px;
+    padding: 6px 9px;
+    min-height: 32px;
     font-size: 12px;
   }
 
@@ -1015,7 +1057,7 @@ input:focus {
     padding: 6px 10px;
     font-size: 12px;
     white-space: nowrap;
-    min-height: 32px;
+    min-height: 34px;
   }
 
   /* Prevent iOS Safari forced page zoom on form input/select focus (<16px triggers zoom) */
@@ -1026,7 +1068,7 @@ input:focus {
     font-size: 16px;
   }
 
-  /* Compact scanner panel + horizontal swipeable data sources rail */
+  /* Compact scanner panel: Top row = Must-Read 12 + Starred; Row 2 = swipeable 5 sources */
   .scanner-panel {
     margin-top: 12px;
     padding: 12px;
@@ -1035,24 +1077,55 @@ input:focus {
   }
 
   .sources-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+  }
+
+  .quick-views-group {
+    display: grid;
+    grid-template-columns: 1.25fr 0.95fr;
+    gap: 8px;
+    width: 100%;
+  }
+
+  #btn-digest-toggle,
+  #btn-starred-toggle {
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .sources-scroll-rail {
+    display: flex;
+    align-items: center;
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     gap: 8px;
     margin: 0 -12px;
-    padding: 2px 12px 4px;
+    padding: 2px 26px 4px 12px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
   }
 
-  .sources-row::-webkit-scrollbar {
+  .sources-scroll-rail::-webkit-scrollbar {
     display: none;
   }
 
-  .sources-row .row-label {
+  .sources-scroll-rail .row-label {
     display: none;
   }
 
-  .sources-row > * {
+  .sources-scroll-rail > * {
     flex: 0 0 auto;
     white-space: nowrap;
   }
@@ -1063,17 +1136,15 @@ input:focus {
     min-height: 36px;
   }
 
-  #btn-select-all-sources,
-  #btn-starred-toggle {
+  #btn-select-all-sources {
     min-height: 36px;
     padding: 6px 11px;
     font-size: 12.5px;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
   }
 
-  /* Primary scan CTA full-width on top; judge count + translate page side-by-side below */
+  /* Primary scan CTA full-width on top (matches DOM order); judge count + translate page side-by-side below */
   .scan-action-row {
     padding-top: 10px;
     gap: 8px;
@@ -1087,7 +1158,6 @@ input:focus {
   }
 
   #btn-scan {
-    order: -1;
     flex: 1 1 100%;
     width: 100%;
     min-height: 44px;
@@ -1121,7 +1191,7 @@ input:focus {
     overflow-wrap: anywhere;
   }
 
-  /* Horizontal swipeable category chips + structured mobile sub-filters */
+  /* Horizontal swipeable category chips + compact single-row mobile sub-filters */
   .filter-panel {
     margin-top: 12px;
     gap: 9px;
@@ -1133,9 +1203,11 @@ input:focus {
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     gap: 7px;
-    margin-left: calc(-1 * max(12px, env(safe-area-inset-left)));
-    margin-right: calc(-1 * max(12px, env(safe-area-inset-right)));
-    padding: 2px max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
+    margin-left: calc(-1 * max(12px, env(safe-area-inset-left, 0px)));
+    margin-right: calc(-1 * max(12px, env(safe-area-inset-right, 0px)));
+    padding: 2px calc(max(12px, env(safe-area-inset-right, 0px)) + 16px) 4px max(12px, env(safe-area-inset-left, 0px));
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
   }
 
   .category-chips::-webkit-scrollbar {
@@ -1146,7 +1218,7 @@ input:focus {
     flex: 0 0 auto;
     white-space: nowrap;
     padding: 7px 13px;
-    min-height: 35px;
+    min-height: 36px;
   }
 
   .sub-filters {
@@ -1161,37 +1233,46 @@ input:focus {
     padding: 8px 12px;
   }
 
+  /* Keep all 3 toggle checks on a single swipeable pill row (saves 44px height on iPhone) */
+  .mini-checks-row {
+    display: flex;
+    flex: 1 1 100%;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 7px;
+  }
+
+  .mini-checks-row::-webkit-scrollbar {
+    display: none;
+  }
+
   .mini-check {
-    flex: 1 1 calc(50% - 4px);
-    min-width: 0;
+    flex: 1 0 auto;
     min-height: 36px;
-    padding: 6px 9px;
+    padding: 6px 10px;
     border-radius: 8px;
     background: var(--panel);
     border: 1px solid var(--border);
     font-size: 12px;
     white-space: nowrap;
+    justify-content: center;
   }
 
   .mini-check input {
     flex-shrink: 0;
   }
 
-  .mini-check span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   #time-select {
-    flex: 0 0 140px;
+    flex: 0 0 138px;
     min-width: 0;
     min-height: 40px;
     padding: 7px 8px;
   }
 
   #sort-select {
-    flex: 1 1 calc(100% - 148px);
+    flex: 1 1 calc(100% - 146px);
     min-width: 0;
     min-height: 40px;
     padding: 7px 8px;
@@ -1205,11 +1286,11 @@ input:focus {
     font-size: 12px;
   }
 
-  /* Single-column cards optimized for thumb scrolling */
+  /* Single-column cards optimized for iPhone thumb scrolling */
   .cards-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
-    margin-top: 12px;
+    margin-top: 10px;
   }
 
   .radar-card {
@@ -1224,9 +1305,11 @@ input:focus {
 
   .card-tr-btn,
   .card-raw-btn,
+  .read-btn,
   .star-btn {
-    min-height: 32px;
-    padding: 4px 10px;
+    min-height: 34px;
+    min-width: 34px;
+    padding: 5px 10px;
     font-size: 12.5px;
     display: inline-flex;
     align-items: center;
@@ -1239,7 +1322,7 @@ input:focus {
   }
 
   .media-box video {
-    max-height: 235px;
+    max-height: 240px;
   }
 
   .media-box img {
@@ -1252,8 +1335,10 @@ input:focus {
   }
 
   .raw-details summary {
-    padding: 4px 0;
-    min-height: 28px;
+    padding: 5px 0;
+    min-height: 32px;
+    display: flex;
+    align-items: center;
   }
 
   .links-footer {
@@ -1261,9 +1346,9 @@ input:focus {
   }
 
   .link-btn {
-    min-height: 34px;
+    min-height: 36px;
     padding: 6px 11px;
-    font-size: 12px;
+    font-size: 12.5px;
     display: inline-flex;
     align-items: center;
   }
@@ -1285,15 +1370,16 @@ input:focus {
 
   .page-btn {
     min-width: 38px;
-    height: 36px;
+    height: 38px;
     font-size: 13px;
   }
 
   /* Keyboard-safe login modal on iOS */
   .modal-backdrop {
     align-items: flex-start;
-    padding: max(10vh, env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));
+    padding: calc(env(safe-area-inset-top, 0px) + 8vh) 14px calc(24px + env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .modal-card {
@@ -1304,14 +1390,14 @@ input:focus {
   }
 
   .modal-close {
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
     display: grid;
     place-items: center;
   }
 
   .modal-card input {
-    min-height: 42px;
+    min-height: 44px;
   }
 
   .modal-actions button {
@@ -1327,16 +1413,31 @@ input:focus {
     font-size: 15px;
   }
 
+  #btn-digest-toggle,
+  #btn-starred-toggle {
+    font-size: 12px;
+    padding: 7px 8px;
+  }
+
   .mini-check {
     font-size: 11.5px;
-    padding: 6px 7px;
+    padding: 6px 8px;
   }
 
   #time-select {
-    flex: 0 0 132px;
+    flex: 0 0 130px;
   }
 
   #sort-select {
-    flex: 1 1 calc(100% - 140px);
+    flex: 1 1 calc(100% - 138px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }

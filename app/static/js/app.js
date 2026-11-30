@@ -62,6 +62,7 @@ const I18N = {
       `正在显示第 <strong>${s}-${e}</strong> 条 · 共 <strong>${total}</strong> 个精选项目（每页 ${ps} 条）`,
     prevPage: "← 上一页",
     nextPage: "下一页 →",
+    btnBackTop: "↑ 顶部",
     btnTrPageEmpty: "🌐 翻译本页",
     btnTrPageAllDone: "✓ 本页已全译",
     btnTrPageCount: (n) => `🌐 翻译本页 (${n}条)`,
@@ -170,6 +171,7 @@ const I18N = {
       `Showing <strong>${s}-${e}</strong> of <strong>${total}</strong> items (${ps} / page)`,
     prevPage: "← Prev",
     nextPage: "Next →",
+    btnBackTop: "↑ Top",
     btnTrPageEmpty: "🌐 Translate Page",
     btnTrPageAllDone: "✓ Page Translated",
     btnTrPageCount: (n) => `🌐 Translate Page (${n})`,
@@ -863,15 +865,17 @@ function renderCard(it) {
 
   let mediaHtml = "";
   if (proxiedVid) {
+    const posterAttr = proxiedImg ? `poster="${esc(proxiedImg)}"` : "";
+    const preloadMode = proxiedImg ? "none" : "metadata";
     mediaHtml = `
       <div class="media-box has-video">
         <span class="video-pill">${esc(dict.videoPill)}</span>
         <video
           controls
-          preload="none"
+          preload="${preloadMode}"
           playsinline
           webkit-playsinline
-          poster="${esc(proxiedImg)}"
+          ${posterAttr}
           src="${esc(proxiedVid)}"
           onplay="const p=this.parentElement.querySelector('.video-pill');if(p)p.style.display='none';"
           onerror="const box=this.parentElement;if('${esc(proxiedImg)}'){box.innerHTML='<img loading=\\'lazy\\' src=\\'${esc(proxiedImg)}\\' alt=\\'preview\\' onerror=\\'this.parentElement.style.display=&quot;none&quot;\\' />';}else{box.style.display='none';}"
@@ -1382,6 +1386,28 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("inp-auth-pass")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") submitAuth();
   });
+
+  // Floating Back-to-Top button for long mobile feeds
+  const backTopBtn = document.getElementById("btn-back-top");
+  if (backTopBtn) {
+    let ticking = false;
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (!ticking) {
+          ticking = true;
+          window.requestAnimationFrame(() => {
+            backTopBtn.classList.toggle("hidden", window.scrollY < 560);
+            ticking = false;
+          });
+        }
+      },
+      { passive: true }
+    );
+    backTopBtn.addEventListener("click", () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
 
   renderAuthButton();
   loadItems();

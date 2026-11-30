@@ -664,8 +664,13 @@ async def proxy_media(url: str, request: Request) -> Response:
         await resp_up.aclose()
         return Response(status_code=status_code)
 
+    cache_hdr = (
+        "private, max-age=3600"
+        if resp_up.status_code == 206
+        else "public, max-age=86400, s-maxage=86400"
+    )
     out_headers: Dict[str, str] = {
-        "Cache-Control": "public, max-age=86400, s-maxage=86400",
+        "Cache-Control": cache_hdr,
         "Accept-Ranges": resp_up.headers.get("accept-ranges", "bytes"),
     }
     for h_name in ("content-type", "content-length", "content-range"):

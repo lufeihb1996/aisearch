@@ -11,7 +11,9 @@
   <meta name="format-detection" content="telephone=no" />
   <title>AI 新物种猎手雷达 · AI Tech Radar</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2322d3ee'/%3E%3Cstop offset='100%25' stop-color='%233b82f6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-family='-apple-system,BlinkMacSystemFont,sans-serif' font-size='36' font-weight='800' fill='%23041019'%3ER%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/css/style.css?v=13" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png" />
+  <link rel="manifest" href="/static/manifest.webmanifest" />
+  <link rel="stylesheet" href="/static/css/style.css?v=14" />
 </head>
 <body>
   <div class="app-shell">
@@ -36,49 +38,53 @@
     <!-- 5 Data Sources Control Panel -->
     <section class="scanner-panel">
       <div class="sources-row">
-        <span class="row-label" data-i18n="sourcesLabel">数据源 (勾谁看谁 & 扫谁)：</span>
-        <button class="btn-ghost" id="btn-select-all-sources" type="button" data-i18n="btnSelectAll">全选</button>
-        <label class="source-toggle checked">
-          <input type="checkbox" value="x" checked />
-          <span data-i18n="srcX">𝕏 为你推荐 & 关注</span>
-          <em id="cnt-x">0</em>
-        </label>
-        <label class="source-toggle checked">
-          <input type="checkbox" value="huggingface" checked />
-          <span data-i18n="srcHf">🤗 HF 论文 & 飙升榜</span>
-          <em id="cnt-huggingface">0</em>
-        </label>
-        <label class="source-toggle checked">
-          <input type="checkbox" value="github" checked />
-          <span data-i18n="srcGh">📦 GitHub 日榜/月榜</span>
-          <em id="cnt-github">0</em>
-        </label>
-        <label class="source-toggle checked">
-          <input type="checkbox" value="reddit" checked />
-          <span data-i18n="srcRd">👽 Reddit 高赞热帖</span>
-          <em id="cnt-reddit">0</em>
-        </label>
-        <label class="source-toggle checked">
-          <input type="checkbox" value="hackernews" checked />
-          <span data-i18n="srcHn">🟧 HN 深度文 & 手搓</span>
-          <em id="cnt-hackernews">0</em>
-        </label>
-        <button class="tab digest-tab" id="btn-digest-toggle" type="button">
-          <span data-i18n="btnDigest">🏆 今日必读 Top 12</span>
-        </button>
-        <button class="tab" id="btn-starred-toggle" type="button">
-          <span data-i18n="btnStarred">⭐ 收藏夹</span> (<span id="cnt-starred">0</span>)
-        </button>
+        <div class="quick-views-group">
+          <button class="tab digest-tab" id="btn-digest-toggle" type="button">
+            <span data-i18n="btnDigest">🏆 今日必读 Top 12</span>
+          </button>
+          <button class="tab" id="btn-starred-toggle" type="button">
+            <span data-i18n="btnStarred">⭐ 收藏夹</span> (<span id="cnt-starred">0</span>)
+          </button>
+        </div>
+        <div class="sources-scroll-rail">
+          <span class="row-label" data-i18n="sourcesLabel">数据源 (勾谁看谁 & 扫谁)：</span>
+          <button class="btn-ghost" id="btn-select-all-sources" type="button" data-i18n="btnSelectAll">全选</button>
+          <label class="source-toggle checked">
+            <input type="checkbox" value="x" checked />
+            <span data-i18n="srcX">𝕏 为你推荐 & 关注</span>
+            <em id="cnt-x">0</em>
+          </label>
+          <label class="source-toggle checked">
+            <input type="checkbox" value="huggingface" checked />
+            <span data-i18n="srcHf">🤗 HF 论文 & 飙升榜</span>
+            <em id="cnt-huggingface">0</em>
+          </label>
+          <label class="source-toggle checked">
+            <input type="checkbox" value="github" checked />
+            <span data-i18n="srcGh">📦 GitHub 日榜/月榜</span>
+            <em id="cnt-github">0</em>
+          </label>
+          <label class="source-toggle checked">
+            <input type="checkbox" value="reddit" checked />
+            <span data-i18n="srcRd">👽 Reddit 高赞热帖</span>
+            <em id="cnt-reddit">0</em>
+          </label>
+          <label class="source-toggle checked">
+            <input type="checkbox" value="hackernews" checked />
+            <span data-i18n="srcHn">🟧 HN 深度文 & 手搓</span>
+            <em id="cnt-hackernews">0</em>
+          </label>
+        </div>
       </div>
 
       <div class="scan-action-row">
         <div class="scan-controls">
+          <button class="btn-scan" id="btn-scan" type="button" data-i18n="btnScan">⚡ 立即扫描已勾选源</button>
           <select id="max-judge-select">
             <option value="18" data-i18n="optJudge18">Jev 精判 Top 18 条</option>
             <option value="26" selected data-i18n="optJudge26">Jev 精判 Top 26 条</option>
             <option value="40" data-i18n="optJudge40">Jev 精判 Top 40 条</option>
           </select>
-          <button class="btn-scan" id="btn-scan" type="button" data-i18n="btnScan">⚡ 立即扫描已勾选源</button>
           <button class="btn-translate-page" id="btn-translate-page" type="button">🌐 翻译本页未翻项</button>
         </div>
         <div class="scan-log" id="scan-log" data-i18n="scanHint">勾选上方数据源实时过滤列表；管理员登录态下扫描会自动按赛道提炼 ≥70 分中文干货（未登录仅抓取与打分）</div>
@@ -99,18 +105,20 @@
 
       <div class="sub-filters">
         <input type="search" id="search-input" enterkeyhint="search" autocapitalize="none" autocorrect="off" spellcheck="false" data-i18n-placeholder="searchPlaceholder" placeholder="搜项目名、模型、ComfyUI、GGUF、TTS、Agent..." />
-        <label class="mini-check">
-          <input type="checkbox" id="chk-ready-only" />
-          <span data-i18n="chkReady">🟢 只看立即可玩/已开源</span>
-        </label>
-        <label class="mini-check">
-          <input type="checkbox" id="chk-video-only" />
-          <span data-i18n="chkVideo">🎬 只看带演示视频</span>
-        </label>
-        <label class="mini-check">
-          <input type="checkbox" id="chk-unread-only" />
-          <span data-i18n="chkUnread">👁 只看未读</span>
-        </label>
+        <div class="mini-checks-row">
+          <label class="mini-check">
+            <input type="checkbox" id="chk-ready-only" />
+            <span data-i18n="chkReady">🟢 只看立即可玩/已开源</span>
+          </label>
+          <label class="mini-check">
+            <input type="checkbox" id="chk-video-only" />
+            <span data-i18n="chkVideo">🎬 只看带演示视频</span>
+          </label>
+          <label class="mini-check">
+            <input type="checkbox" id="chk-unread-only" />
+            <span data-i18n="chkUnread">👁 只看未读</span>
+          </label>
+        </div>
         <select id="time-select">
           <option value="24" selected data-i18n="time24h">时间：24小时内</option>
           <option value="72" data-i18n="time3d">时间：近 3 天</option>
@@ -138,6 +146,9 @@
     <nav class="pagination-bar hidden" id="pagination-bar" aria-label="Pagination"></nav>
   </div>
 
+  <!-- iOS / Mobile thumb-friendly Back-to-Top pill -->
+  <button class="back-top-fab hidden" id="btn-back-top" type="button" data-i18n="btnBackTop" aria-label="回到顶部">↑ 顶部</button>
+
   <!-- Admin Account Login Modal -->
   <div class="modal-backdrop hidden" id="auth-modal">
     <div class="modal-card">
@@ -162,6 +173,6 @@
     </div>
   </div>
 
-  <script src="/static/js/app.js?v=22"></script>
+  <script src="/static/js/app.js?v=23"></script>
 </body>
 </html>
