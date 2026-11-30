@@ -18,11 +18,20 @@ SPAM_RE = re.compile("|".join(SPAM_PATTERNS), re.IGNORECASE)
 
 PURE_CRYPTO_TICKER_RE = re.compile(r"\$(BTC|ETH|SOL|DOGE|XRP|PEPE|SHIB|BNB)\b", re.IGNORECASE)
 AI_HINT_RE = re.compile(
-    r"\b(ai|llm|gpt|claude|gemini|qwen|deepseek|gemma|llama|mistral|minimax|moss|flux|wan|hunyuan|"
-    r"diffusion|lora|comfyui|gguf|vram|gpu|cuda|openvino|mlx|ollama|vllm|huggingface|hf|github|repo|"
-    r"open[\s-]?(source|weights)|model|agent|mcp|tts|voice|avatar|3d|splatting|arxiv|benchmark|"
-    r"uncensored|quant|colab|modelscope|browser|cli|sdk|workflow|codegen|cursor|opencode)\b|"
-    r"(开源|模型|显存|部署|算力|权重|微调|量化|智能体|工作流|生图|视频生成|数字人|语音克隆|手搓)",
+    r"\b(ai|llm|llms|vlm|gpt|claude|anthropic|openai|deepmind|gemini|qwen|deepseek|gemma|llama|mistral|"
+    r"minimax|moss|flux|wan|hunyuan|diffusion|dit|lora|comfyui|gguf|vram|gpu|cuda|openvino|mlx|ollama|"
+    r"vllm|sglang|llamacpp|llama\.cpp|unsloth|tensorrt|huggingface|hf|open[\s-]?(source|weights)|"
+    r"model|models|agent|agents|agentic|mcp|skill|skills|rag|eval|evals|finetun\w*|post[\s-]?training|"
+    r"rlhf|grpo|sft|quantiz\w*|inference|multimodal|reasoning|transformer|flash[\s-]?attention|"
+    r"tts|voice[\s-]?(clon\w*|ai|agent|synth\w*)|asr|avatar|3d[\s-]?(gen\w*|gaussian|mesh)|splatting|arxiv|benchmark|uncensored|colab|modelscope|"
+    r"codegen|cursor|codex|opencode|windsurf)\b|"
+    r"(开源|模型|显存|部署|算力|权重|微调|量化|智能体|工作流|生图|视频生成|数字人|语音克隆|手搓|推理|多模态)",
+    re.IGNORECASE,
+)
+
+REDDIT_LOW_SIGNAL_HELP_RE = re.compile(
+    r"^(need\s+help|help\s+me|please\s+help|why\s+(is|does|won'?t)\s+my|getting\s+(an?\s+)?error|"
+    r"black\s+screen|stuck\s+on|beginner\s+question|newbie\s+question)\b",
     re.IGNORECASE,
 )
 
@@ -39,6 +48,7 @@ IGNORED_LINK_HOSTS = {
     "i.redd.it",
     "v.redd.it",
     "preview.redd.it",
+    "news.ycombinator.com",
 }
 
 
@@ -53,28 +63,30 @@ def classify_project_link(url: str) -> Optional[Dict[str, str]]:
         path = parsed.path.rstrip("/")
         if host == "github.com" and path.count("/") >= 2:
             parts = [p for p in path.split("/") if p][:2]
-            clean = f"https://github.com/{parts[0]}/{parts[1]}"
-            return {"label": f"GitHub · {parts[0]}/{parts[1]}", "url": clean, "kind": "github"}
+            if parts[0] not in ("sponsors", "topics", "trending", "orgs", "settings", "login", "features"):
+                clean = f"https://github.com/{parts[0]}/{parts[1]}"
+                return {"label": f"GitHub · {parts[0]}/{parts[1]}", "url": clean, "kind": "github"}
         if host == "huggingface.co" and path:
             if path.startswith("/spaces/"):
                 sp = "/".join([p for p in path.split("/") if p][:3])
-                return {"label": f"HF Space 试玩", "url": f"https://huggingface.co/{sp}", "kind": "hf_space"}
+                return {"label": "HF Space 试玩", "url": f"https://huggingface.co/{sp}", "kind": "hf_space"}
             if path.startswith("/papers/"):
                 return {"label": "HF Paper 论文", "url": f"https://huggingface.co{path}", "kind": "paper"}
             parts = [p for p in path.split("/") if p][:2]
-            clean = f"https://huggingface.co/{'/'.join(parts)}"
-            return {"label": f"HuggingFace · {'/'.join(parts)}", "url": clean, "kind": "huggingface"}
+            if len(parts) == 2 and parts[0] not in ("blog", "docs", " tasks", "collections"):
+                clean = f"https://huggingface.co/{'/'.join(parts)}"
+                return {"label": f"HuggingFace · {'/'.join(parts)}", "url": clean, "kind": "huggingface"}
         if host in ("arxiv.org", "alphaxiv.org"):
             return {"label": "论文 ArXiv", "url": url, "kind": "paper"}
         if host in ("modelscope.cn", "civitai.com", "colab.research.google.com"):
             return {"label": host.split(".")[0].capitalize(), "url": url, "kind": "platform"}
-        return {"label": f"官网/博客 · {host}", "url": url, "kind": "website"}
+        return {"label": f"官网/深度文 · {host}", "url": url, "kind": "website"}
     except Exception:
         return None
 
 
 def derive_canonical_key(fallback_id: str, project_links: List[Dict[str, str]]) -> str:
-    for kind_priority in ("github", "hf_space", "huggingface", "website", "platform", "paper"):
+    for kind_priority in ("github", "hf_space", "huggingface", "paper", "website", "platform"):
         for lk in project_links:
             if lk.get("kind") == kind_priority and lk.get("url"):
                 u = lk["url"].lower().rstrip("/")
@@ -107,7 +119,6 @@ def is_obvious_spam_or_offtopic(text: str, source: str) -> bool:
         return True
     if SPAM_RE.search(text):
         return True
-    # For personal timeline (x_home), filter out pure sports / pure crypto price calls without AI/tech signal
     if source == "x_home":
         if PURE_CRYPTO_TICKER_RE.search(text) and not AI_HINT_RE.search(text):
             return True
@@ -122,7 +133,7 @@ def needs_reply_link_rescue(text: str, project_links: List[Dict[str, str]]) -> b
     lower = text.lower()
     cues = (
         "comment", "reply", "below", "thread", "link in", "links in", "link below",
-        "on hf", "on github", "github repo", "hf repo", "open weights",
+        "on hf", "on github", "github repo", "hf repo", "open weights", "paper in",
         "👇", "⬇️", "↓", "🧵", "评论", "一楼", "置顶", "リプ", "リンク",
     )
     return any(c in lower for c in cues)
@@ -130,32 +141,35 @@ def needs_reply_link_rescue(text: str, project_links: List[Dict[str, str]]) -> b
 
 def compute_signal_score(item: Dict[str, Any]) -> float:
     """
-    Tier-1 deterministic 'Viral + Dry-Goods Score' (0 - 100):
-    Combines X impressions/views (200k+ viral threshold), bookmark-to-view & bookmark-to-like
-    density (filtering celebrity/gossip fluff), concrete deliverables (GitHub / HF / Demo Video),
-    and fresh velocity.
+    Tier-1 'Knowledge + Breakout + Deliverable Score' (0 - 100):
+    Balances concrete artifacts (GitHub / HF Space / Papers) WITH pure high-signal AI knowledge
+    (high-save X deep dives, VIP lab/pioneer posts, high-upvote Reddit benchmarks, front-page HN essays,
+    and daily star velocity on GitHub).
     """
     source = item.get("source", "")
+    badge = item.get("source_badge", "")
     m = item.get("metrics", {}) or {}
     links = item.get("project_links", []) or []
     has_video = bool(item.get("video_url"))
+    raw_len = len((item.get("raw_text") or "").strip())
     score = 25.0
 
-    # 1. Concrete deliverable bonuses (max +24)
+    # 1. Deliverable / format bonus
     kinds = {lk.get("kind") for lk in links}
+    has_repo_artifact = bool(kinds.intersection({"hf_space", "github", "huggingface"}))
     if "hf_space" in kinds:
         score += 16.0
     elif "github" in kinds:
         score += 15.0
     elif "huggingface" in kinds:
-        score += 15.0
-    elif "website" in kinds or "platform" in kinds:
-        score += 8.0
+        score += 13.0
     elif "paper" in kinds:
-        score += 6.0
+        score += 12.0
+    elif "website" in kinds or "platform" in kinds:
+        score += 9.0
 
     if has_video:
-        score += 8.0
+        score += 7.0
 
     if source in ("x_home", "x_search"):
         likes = max(0, int(m.get("likes", 0) or 0))
@@ -164,16 +178,18 @@ def compute_signal_score(item: Dict[str, Any]) -> float:
         views = max(0, int(m.get("views", 0) or 0))
         followers = max(100, int(item.get("author_followers", 1000) or 1000))
 
+        bm_ratio = (bookmarks / max(likes, 1)) if likes >= 8 else 0.0
+        bm_kv = ((bookmarks / views) * 1000) if views >= 1000 else 0.0
         if likes >= 10:
-            m["bookmark_ratio"] = round((bookmarks / max(likes, 1)) * 100, 1)
+            m["bookmark_ratio"] = round(bm_ratio * 100, 1)
         if views >= 1000:
-            m["bm_per_kviews"] = round((bookmarks / views) * 1000, 2)
+            m["bm_per_kviews"] = round(bm_kv, 2)
 
-        # 2. Views / Impressions viral ladder (200k+ = industry AI/Tech viral threshold, max +20)
+        # Views viral ladder
         if views >= 500_000:
-            views_pts = 20.0
+            views_pts = 19.0
         elif views >= 200_000:
-            views_pts = 16.0
+            views_pts = 15.5
         elif views >= 100_000:
             views_pts = 12.0
         elif views >= 50_000:
@@ -185,21 +201,27 @@ def compute_signal_score(item: Dict[str, Any]) -> float:
         else:
             views_pts = 0.0
 
-        # Anti-gossip damper: high impressions (>100k) with <0.5 saves per 1k views -> halve view bonus
+        # Anti-gossip damper: high views with almost zero saves
         if views >= 100_000 and (bookmarks / max(views, 1)) < 0.0005:
             views_pts *= 0.45
         score += views_pts
 
-        # 3. Bookmark density (Bookmark/View + Bookmark/Like, max +22)
-        kv_pts = min(14.0, ((bookmarks / views) * 1000) * 2.8) if views >= 1000 else 0.0
-        if likes >= 8:
-            bl_pts = min(14.0, (bookmarks / max(likes, 1)) * 20.0)
-        else:
-            bl_pts = 4.0 if bookmarks >= 3 else 0.0
+        # Save density (Bookmark/View + Bookmark/Like, max +22)
+        kv_pts = min(14.0, bm_kv * 2.8) if views >= 1000 else 0.0
+        bl_pts = min(14.0, bm_ratio * 20.0) if likes >= 8 else (4.0 if bookmarks >= 3 else 0.0)
         save_pts = min(22.0, max(kv_pts, bl_pts) + 0.35 * min(kv_pts, bl_pts))
         score += save_pts
 
-        # 4. Small-account breakout + fresh (<8h) velocity boost (max +9)
+        # Knowledge depth compensation: long-form high-save posts or VIP primary sources without a repo link
+        if not has_repo_artifact:
+            if raw_len >= 260 and (bm_kv >= 2.2 or bm_ratio >= 0.28 or bookmarks >= 35):
+                score += 9.0
+            if badge == "X 源头大神":
+                score += 8.0
+        elif badge == "X 源头大神":
+            score += 4.0
+
+        # Small-account breakout + fresh (<8h) velocity boost
         eng = likes + bookmarks * 2.0 + retweets * 1.5
         if eng > 0:
             score += min(6.0, (eng / math.sqrt(followers)) * 0.35)
@@ -208,23 +230,45 @@ def compute_signal_score(item: Dict[str, Any]) -> float:
             score += 3.0
 
     elif source == "huggingface":
-        likes = int(m.get("likes", 0) or 0)
-        downloads = int(m.get("downloads", 0) or 0)
-        score += min(32.0, math.log10(max(1, likes + 1)) * 11.5)
-        if downloads > 1000:
-            score += min(11.0, math.log10(downloads) * 2.2)
+        if "paper_upvotes" in m:
+            upv = max(0, int(m.get("paper_upvotes", 0) or 0))
+            cm = max(0, int(m.get("comments", 0) or 0))
+            score += min(32.0, math.log10(max(1, upv + 1)) * 16.5)
+            score += min(5.0, cm * 0.6)
+        else:
+            likes = int(m.get("likes", 0) or 0)
+            downloads = int(m.get("downloads", 0) or 0)
+            score += min(28.0, math.log10(max(1, likes + 1)) * 9.8)
+            if downloads > 1000:
+                score += min(9.0, math.log10(downloads) * 1.8)
 
     elif source == "github":
-        stars = int(m.get("stars", 0) or 0)
-        score += min(36.0, math.log10(max(1, stars + 1)) * 10.5)
+        stars = max(0, int(m.get("stars", 0) or 0))
+        stars_today = max(0, int(m.get("stars_today", 0) or 0))
+        stars_month = max(0, int(m.get("stars_month", 0) or 0))
+        if stars_today > 0:
+            score += min(26.0, math.log10(stars_today + 1) * 8.5)
+            score += min(11.0, math.log10(max(1, stars + 1)) * 2.4)
+        elif stars_month > 0:
+            score += min(21.0, math.log10(stars_month + 1) * 5.0)
+            score += min(11.0, math.log10(max(1, stars + 1)) * 2.3)
+        else:
+            score += min(34.0, math.log10(max(1, stars + 1)) * 10.5)
 
     elif source == "reddit":
-        score += 20.0
-        if kinds:
+        upvotes = max(0, int(m.get("score", 0) or 0))
+        comments = max(0, int(m.get("comments", 0) or 0))
+        score += min(30.0, math.log10(max(1, upvotes + 1)) * 11.2)
+        score += min(7.0, math.log10(max(1, comments + 1)) * 3.5)
+        if not has_repo_artifact and raw_len >= 240 and upvotes >= 60:
             score += 8.0
 
     elif source == "hackernews":
-        pts = int(m.get("points", 0) or 0)
-        score += min(32.0, math.log10(max(1, pts + 1)) * 12.0)
+        pts = max(0, int(m.get("points", 0) or 0))
+        comments = max(0, int(m.get("comments", 0) or 0))
+        score += min(34.0, math.log10(max(1, pts + 1)) * 12.2)
+        score += min(6.0, math.log10(max(1, comments + 1)) * 2.8)
+        if not has_repo_artifact and pts >= 80:
+            score += 8.0
 
     return round(min(99.0, max(5.0, score)), 1)

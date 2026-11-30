@@ -76,6 +76,29 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(ok, "Title Hello world")
         self.assertEqual(missing, "")
 
+    def test_hn_comments_excerpt_extracts_top_practitioner_comments(self):
+        def handler(request):
+            return httpx.Response(
+                200,
+                json={
+                    "children": [
+                        {"text": "<p>We tested this in production and cut latency by 42% on A100 GPUs.</p>"},
+                        {"text": "short"},
+                        {"text": "Great writeup &mdash; note that Q4 quantization needs flash attention enabled."},
+                    ]
+                },
+            )
+
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                return await ev._fetch_hn_comments_excerpt(client, "50676390")
+
+        out = asyncio.run(run())
+        self.assertIn("HN 高赞评论:", out)
+        self.assertIn("cut latency by 42%", out)
+        self.assertIn("Q4 quantization", out)
+        self.assertNotIn("<p>", out)
+
 
 if __name__ == "__main__":
     unittest.main()

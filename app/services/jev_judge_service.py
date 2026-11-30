@@ -58,35 +58,40 @@ class JevJudgeService:
         questions = {
             "category": Choice(
                 instructions=(
-                    "Classify this item for an AI builder/enthusiast radar tracking cool new models, "
-                    "open-source repos, creative generation (video/image/audio/3D), local GPU hacks, "
-                    "and clever apps built around AI."
+                    "Classify this item for an AI builder & learner radar tracking breakthrough models, "
+                    "deep technical knowledge/papers, open-source repos, creative generation (video/image/audio/3D), "
+                    "local GPU hacks, and clever AI apps."
                 ),
                 criteria={
-                    "MODEL_WEIGHTS": "New AI model release, open weights, fine-tune, benchmark breakthrough, or LLM/VLM drop.",
+                    "MODEL_WEIGHTS": "New AI model release, open weights, fine-tune, or major LLM/VLM capability drop.",
+                    "DEEP_INSIGHT": "High-value AI research paper, technical blog/essay, engineering postmortem, architecture/benchmark analysis, or actionable workflow/prompting lesson.",
                     "IMAGE_VIDEO_AUDIO": "Image/video/music/TTS/voice-clone/avatar/3D generation model, LoRA, or ComfyUI workflow/node.",
-                    "LOCAL_HACK": "Low-VRAM optimization, GGUF quantization, uncensored local run, free GPU/Colab/ModelScope deployment trick, or speed boost.",
+                    "LOCAL_HACK": "Low-VRAM optimization, GGUF quantization, uncensored local run, free GPU/Colab/ModelScope trick, or inference speedup.",
                     "WILD_PROJECT": "Creative standalone project, weekend hack, dashboard, or vertical app built USING AI/LLMs/APIs.",
-                    "AGENT_TOOL": "Developer tool, AI browser, computer-use agent, coding assistant, CLI, SDK, or MCP tool.",
-                    "NOISE": "Generic opinion, engagement bait, politics, pure crypto price talk, vague hype without any concrete tool/model/technique.",
+                    "AGENT_TOOL": "Developer tool, AI browser, computer-use agent, coding assistant, skill, CLI, SDK, or MCP tool.",
+                    "NOISE": "Generic opinion, engagement bait, politics, pure crypto price talk, low-effort question, or vague hype without real substance.",
                 },
             ),
             "playability": Choice(
-                instructions="How immediately usable or testable is the thing described?",
+                instructions="How immediately usable, reproducible, or learnable is the thing described?",
                 criteria={
-                    "READY_NOW": "Open-source code, open weights, HuggingFace Space, free download, live web app, or reproducible tutorial available right now.",
-                    "DEMO_PAPER": "Research paper, technical blog, or real product demo video shown, but code/access is partial or paid.",
-                    "WAITLIST_HYPE": "Teaser/waitlist only or no tangible artifact yet.",
+                    "READY_NOW": "Open-source code, open weights, HuggingFace Space, live web app, or a complete self-contained technical guide/recipe you can apply right now.",
+                    "DEMO_PAPER": "Research paper, benchmark study, or product demo video shown, where code/access is partial or paid.",
+                    "WAITLIST_HYPE": "Teaser/waitlist only or no tangible artifact/insight yet.",
                 },
             ),
             "utility_score": Score(
-                instructions="Rate how genuinely novel, fun, practical, or technically impressive this is for an AI builder.",
+                instructions=(
+                    "Rate how genuinely novel, insightful, practical, or technically impressive this is for someone "
+                    "who wants the best daily AI knowledge AND tools. Reward deep technical insights, breakthrough papers, "
+                    "and real benchmarks just as highly as great open-source repos."
+                ),
                 criteria=[
-                    "Trivial noise or repetitive fluff",
-                    "Minor incremental update",
-                    "Solid useful tool, workflow, or repo",
-                    "High-impact release, clever hack, or must-bookmark resource",
-                    "Breakthrough model/speedup or extraordinarily cool playable AI project",
+                    "Trivial noise, newbie question, or repetitive fluff",
+                    "Minor incremental update or routine chatter",
+                    "Solid useful tool, paper, benchmark, or workflow",
+                    "High-impact release, eye-opening technical insight, or must-read resource",
+                    "Breakthrough model/paper/speedup or extraordinarily valuable AI project/knowledge",
                 ],
             ),
             "is_hype_bait": Noul(
@@ -118,9 +123,11 @@ class JevJudgeService:
             cat = "IMAGE_VIDEO_AUDIO"
         elif any(w in txt for w in ("gguf", "vram", "12gb", "24gb", "quant", "uncensored", "abliterated", "modelscope", "colab", "显存", "t/s")):
             cat = "LOCAL_HACK"
-        elif any(w in txt for w in ("open weights", "open-weights", "qwen", "deepseek", "gemma", "llama", "checkpoint", "huggingface")):
+        elif any(w in txt for w in ("open weights", "open-weights", "qwen", "deepseek", "gemma", "llama", "checkpoint")):
             cat = "MODEL_WEIGHTS"
-        elif any(w in txt for w in ("browser", "computer use", "claude code", "cursor", "mcp", "cli", "agent", "autopilot")):
+        elif "paper" in kinds or any(w in txt for w in ("arxiv", "benchmark", "study", "ablation", "technical report", "post-training")):
+            cat = "DEEP_INSIGHT"
+        elif any(w in txt for w in ("browser", "computer use", "claude code", "cursor", "mcp", "skill", "cli", "agent", "autopilot")):
             cat = "AGENT_TOOL"
         else:
             cat = "WILD_PROJECT"
@@ -214,21 +221,23 @@ class JevJudgeService:
                         "playability": it.get("jev_playability") or "PENDING",
                         "source": it.get("source_badge", ""),
                         "title": it.get("raw_title", ""),
-                        "text": (it.get("raw_text") or "")[:420],
+                        "text": (it.get("raw_text") or "")[:500],
+                        "evidence": (it.get("project_evidence") or "")[:420],
                         "links": [lk.get("url") for lk in (it.get("project_links") or [])[:3]],
                     }
                     for it in chunk
                 ]
                 prompt = (
-                    "你是硬核 AI 极客情报编辑。将以下 AI 帖子逐条提炼为接地气的简体中文：\n"
-                    "1. `zh_title`（≤38字）：一句话讲清【项目/模型名 + 核心功能 + 关键指标/卖点】，拒绝空话。\n"
-                    "2. `zh_highlights`（2-3条，每条≤38字）：按 `category` 差异化提炼，严禁编造原文未提参数：\n"
-                    "   - `MODEL_WEIGHTS`：参数/架构(MoE/DiT/多模态)/上下文；评测对比优势；开源协议与生态。\n"
-                    "   - `IMAGE_VIDEO_AUDIO`：画质/一致性/控制力；速度或硬件要求(仅原文提及时)；ComfyUI/LoRA/试玩。\n"
-                    "   - `LOCAL_HACK`：显存与量化规格(GGUF/FP8)；实测速度(tok/s)与引擎；关键优化手法。\n"
-                    "   - `AGENT_TOOL`：自动化的具体工作流与痛点；形态(CLI/MCP/插件/模型)；开源或上手方式。\n"
-                    "   - `WILD_PROJECT`：具体玩法(输入→产出)；实现巧思或模型组合；能否在线试玩/改源码。\n"
-                    "   - `PENDING` 自动归类后按上述视角提炼。\n"
+                    "你是硬核 AI 知识主编。请把以下 AI 帖子提炼成「5秒读完就能学到真东西」的简体中文卡片（严禁公关套话与编造参数）：\n"
+                    "1. `zh_title`（≤38字）：一句话讲透【核心主体 + 到底做了什么/发现什么 + 最硬核的结论或数字】。\n"
+                    "2. `zh_highlights`（2-3条，每条≤42字）：重点喂「知识增量」，让人不点原帖也看懂精髓：\n"
+                    "   - `DEEP_INSIGHT`（论文/深度文/实测）：① 核心结论或反直觉发现；② 关键方法原理或对比数据；③ 对实战的直接启发（若含 HN 评论观点可点出）。\n"
+                    "   - `MODEL_WEIGHTS`：架构/参数亮点；实测强在哪（对比谁）；开源协议与上手门槛。\n"
+                    "   - `IMAGE_VIDEO_AUDIO`：画质/一致性/可控性突破点；硬件门槛或速度（仅原文提及时）；ComfyUI/试玩可用性。\n"
+                    "   - `LOCAL_HACK`：显存与量化规格；实测速度与引擎；省显存/提速的核心技巧。\n"
+                    "   - `AGENT_TOOL`：解决什么具体痛点；实现巧思或工作流形态（CLI/MCP/Skill）；怎么白嫖或安装。\n"
+                    "   - `WILD_PROJECT`：输入什么→产出什么；背后怎么搭的；能否在线试玩或改源码。\n"
+                    "   - `PENDING` 自动归类后按对应视角提炼。\n"
                     "严格只输出 JSON 数组：[{\"id\":\"...\",\"zh_title\":\"...\",\"zh_highlights\":[\"...\",\"...\"]}]\n\n"
                     f"待处理：\n{json.dumps(payload_items, ensure_ascii=False)}"
                 )

@@ -1,6 +1,9 @@
 import unittest
 
-from app.services.ranker_service import is_chinese_post
+from app.api.routes import _digest_rank_score, _digest_section_for
+from app.services.external_ingestors import parse_github_trending_html
+from app.services.ranker_service import compute_signal_score, is_chinese_post
+from app.services.x_ingestor import XIngestor
 
 
 class ChinesePostTests(unittest.TestCase):
@@ -17,6 +20,81 @@ class ChinesePostTests(unittest.TestCase):
         self.assertFalse(is_chinese_post("Huge drop from the 通义 team: Qwen3 is out with open weights and Apache license"))
         self.assertFalse(is_chinese_post("Great thread\n\n[引用原帖]: new model release"))
         self.assertFalse(is_chinese_post("", lang="en"))
+
+
+class KnowledgeAndIngestorTests(unittest.TestCase):
+    def test_github_trending_parser_extracts_clean_description_and_velocity(self):
+        sample_html = """
+        <article class="Box-row">
+          <div class="float-right"><p>Sponsor</p></div>
+          <h2 class="h3 lh-condensed"><a href="/org/cool-agent">org / cool-agent</a></h2>
+          <p class="col-9 color-fg-muted my-1">A fast local MCP coding agent for 8GB GPUs.</p>
+          <div>
+            <span itemprop="programmingLanguage">Python</span>
+            <a href="/org/cool-agent/stargazers">12,345</a>
+            <a href="/org/cool-agent/forks">980</a>
+            <span>1,221 stars today</span>
+          </div>
+        </article>
+        """
+        rows = parse_github_trending_html(sample_html)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["full_name"], "org/cool-agent")
+        self.assertEqual(rows[0]["description"], "A fast local MCP coding agent for 8GB GPUs.")
+        self.assertEqual(rows[0]["stars"], 12345)
+        self.assertEqual(rows[0]["forks"], 980)
+        self.assertEqual(rows[0]["period_stars"], 1221)
+
+    def test_reddit_high_upvote_discussion_passes_threshold_while_1_upvote_fails(self):
+        good = {
+            "source": "reddit",
+            "raw_text": "Detailed Qwen3 27B quantization benchmark across Q4_K_M and IQ4_XS on 24GB VRAM. " * 4,
+            "metrics": {"score": 220, "comments": 65},
+            "project_links": [],
+        }
+        noise = {
+            "source": "reddit",
+            "raw_text": "Need help why is my screen black",
+            "metrics": {"score": 1, "comments": 0},
+            "project_links": [],
+        }
+        self.assertGreaterEqual(compute_signal_score(good), 58.0)
+        self.assertLess(compute_signal_score(noise), 40.0)
+
+    def test_hn_frontpage_essay_and_hf_daily_paper_score_above_threshold(self):
+        hn_essay = {
+            "source": "hackernews",
+            "source_badge": "HN 深度热议",
+            "raw_text": "How Claude Code structures agent loops",
+            "metrics": {"points": 320, "comments": 140},
+            "project_links": [{"kind": "website", "url": "https://blog.example.com/post"}],
+        }
+        hf_paper = {
+            "source": "huggingface",
+            "source_badge": "HF 每日论文",
+            "raw_text": "Paper abstract",
+            "metrics": {"paper_upvotes": 45, "comments": 4},
+            "project_links": [{"kind": "paper", "url": "https://huggingface.co/papers/2611.00001"}],
+        }
+        self.assertGreaterEqual(compute_signal_score(hn_essay), 68.0)
+        self.assertGreaterEqual(compute_signal_score(hf_paper), 64.0)
+
+    def test_vip_queries_split_cleanly_and_digest_sections_classify(self):
+        qs = XIngestor()._build_vip_queries()
+        self.assertGreaterEqual(len(qs), 2)
+        self.assertTrue(all("from:" in q and badge == "X 源头大神" for q, badge in qs))
+
+        paper_item = {
+            "jev_evaluated": 1,
+            "jev_score": 82.0,
+            "jev_hype_prob": 10.0,
+            "jev_category": "DEEP_INSIGHT",
+            "jev_playability": "DEMO_PAPER",
+            "signal_score": 70.0,
+            "source_badge": "HF 每日论文",
+        }
+        self.assertEqual(_digest_section_for(paper_item), "INSIGHT")
+        self.assertGreater(_digest_rank_score(paper_item), 75.0)
 
 
 if __name__ == "__main__":

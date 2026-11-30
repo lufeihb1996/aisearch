@@ -4,19 +4,21 @@ const I18N = {
     brandSub: "5 源无词捕获 · 书签收藏比提纯 · 评论区一楼穿透 · TypeSafe Jev 终审",
     sourcesLabel: "数据源 (勾谁看谁 & 扫谁)：",
     btnSelectAll: "全选",
-    srcX: "𝕏 推荐/关注 & 热榜联动",
-    srcHf: "🤗 HuggingFace 飙升榜",
-    srcGh: "📦 GitHub 暴涨新库",
-    srcRd: "👽 Reddit 实测热帖",
-    srcHn: "🟧 HN 极客手搓",
+    srcX: "𝕏 推荐/大神 & 全网高热",
+    srcHf: "🤗 HF 论文 & 飙升榜",
+    srcGh: "📦 GitHub 日榜/月榜",
+    srcRd: "👽 Reddit 高赞热帖",
+    srcHn: "🟧 HN 深度文 & 手搓",
+    btnDigest: "🏆 今日必读 Top 12",
     btnStarred: "⭐ 收藏夹",
     optJudge18: "Jev 精判 Top 18 条",
     optJudge26: "Jev 精判 Top 26 条",
     optJudge40: "Jev 精判 Top 40 条",
     btnScan: "⚡ 立即扫描已勾选源",
     btnScanBusy: "⏳ 正在多源抓取 + Jev 裁判打分中...",
-    scanHint: "勾选上方数据源实时过滤列表；管理员登录态下扫描会自动按赛道提炼 ≥70 分中文干货（未登录仅抓取与打分）",
+    scanHint: "勾选上方数据源实时过滤列表；点「🏆 今日必读 Top 12」3 分钟扫完各渠道去重后的今日最精华 AI 知识与新品",
     catAll: "全部赛道",
+    catInsight: "💡 深度新知 & 论文",
     catMedia: "🎬 视频·生图·语音·3D",
     catModel: "🧠 开源模型 & 权重",
     catLocal: "⚡ 低显存部署 / 白嫖算力",
@@ -78,12 +80,19 @@ const I18N = {
     viewsFmt: (v) => `👁 ${v} 查看`,
     dlLabel: (cnt) => `⬇ 下载 ${cnt}`,
     catLabels: {
+      DEEP_INSIGHT: "💡 深度新知/论文",
       IMAGE_VIDEO_AUDIO: "🎬 视觉·视频·音频·3D",
       MODEL_WEIGHTS: "🧠 开源模型/权重",
       LOCAL_HACK: "⚡ 低显存/白嫖算力",
       WILD_PROJECT: "🛠️ AI野生实战项目",
       AGENT_TOOL: "🤖 Agent/新工具",
       PENDING: "⏳ 待精判",
+    },
+    digestCounterFmt: (n, h) => `🏆 今日必读精选 ${n} 条（近 ${h}h 跨源去重）`,
+    digestSections: {
+      HEADLINE: ["🔥 今日重磅 & 模型突破", "新底座、多模态与一手官方发布"],
+      INSIGHT: ["💡 深度新知 & 论文实测", "高票论文、工程长文与社区实测结论"],
+      BUILDER: ["🛠️ 值得上手的新工具", "暴涨开源库、Agent 技能与极客新品"],
     },
     playLabels: {
       READY_NOW: "🟢 立即可玩/已开源",
@@ -97,19 +106,21 @@ const I18N = {
     brandSub: "5-Source Zero-Keyword Discovery · Bookmark Ratio Signal · 1st-Reply Link Rescue · TypeSafe Jev Judge",
     sourcesLabel: "Sources (Filter & Scan):",
     btnSelectAll: "Select All",
-    srcX: "𝕏 For You / Following & Linked",
-    srcHf: "🤗 HuggingFace Trending",
-    srcGh: "📦 GitHub Surging Repos",
-    srcRd: "👽 Reddit Top AI",
-    srcHn: "🟧 Hacker News Show HN",
+    srcX: "𝕏 Feeds · VIPs & Viral",
+    srcHf: "🤗 HF Papers & Trending",
+    srcGh: "📦 GitHub Daily/Monthly",
+    srcRd: "👽 Reddit Top Vetted",
+    srcHn: "🟧 HN Frontpage & Show",
+    btnDigest: "🏆 Daily Must-Read 12",
     btnStarred: "⭐ Starred",
     optJudge18: "Jev Judge Top 18",
     optJudge26: "Jev Judge Top 26",
     optJudge40: "Jev Judge Top 40",
     btnScan: "⚡ Scan Selected Sources",
     btnScanBusy: "⏳ Fetching Sources & Running Jev Judge...",
-    scanHint: "Check/uncheck sources above to filter live; when signed in as admin, Scan also auto-distills ≥70 Jev items into Chinese by track",
+    scanHint: "Check/uncheck sources to filter live; click '🏆 Daily Must-Read 12' for a deduplicated 3-minute AI briefing",
     catAll: "All Tracks",
+    catInsight: "💡 Deep Insights & Papers",
     catMedia: "🎬 Video · Image · Audio · 3D",
     catModel: "🧠 Open Models & Weights",
     catLocal: "⚡ Low-VRAM & Free GPU",
@@ -171,12 +182,19 @@ const I18N = {
     viewsFmt: (v) => `👁 ${v} views`,
     dlLabel: (cnt) => `⬇ ${cnt}`,
     catLabels: {
+      DEEP_INSIGHT: "💡 Deep Insight / Paper",
       IMAGE_VIDEO_AUDIO: "🎬 Vision · Video · Audio · 3D",
       MODEL_WEIGHTS: "🧠 Open Models / Weights",
       LOCAL_HACK: "⚡ Low-VRAM / Free GPU",
       WILD_PROJECT: "🛠️ Wild AI Project",
       AGENT_TOOL: "🤖 Agent / DevTool",
       PENDING: "⏳ Unjudged",
+    },
+    digestCounterFmt: (n, h) => `🏆 ${n} Must-Reads (last ${h}h across sources)`,
+    digestSections: {
+      HEADLINE: ["🔥 Major Drops & Models", "Flagship releases, open weights & official lab updates"],
+      INSIGHT: ["💡 Deep Insights & Papers", "Top-voted papers, engineering essays & real benchmarks"],
+      BUILDER: ["🛠️ Builder Tools & Repos", "Surging GitHub repos, agent skills & indie launches"],
     },
     playLabels: {
       READY_NOW: "🟢 Ready / Open-Source",
@@ -189,18 +207,28 @@ const I18N = {
 
 const SOURCE_BADGE_EN = {
   "X 为你推荐": "X For You",
+  "X 正在关注": "X Following",
   "X 关注时间线": "X Following",
   "X 热榜联动": "X Cross-Trending",
   "X 开源高热": "X Open-Weights",
+  "X 硬核新知": "X Deep Insight",
+  "X 源头大神": "X Primary Lab/VIP",
   "HuggingFace 飙升": "HF Trending",
   "HF Space 试玩榜": "HF Space",
+  "HF 每日论文": "HF Daily Paper",
   "GitHub 暴涨新库": "GitHub Surging",
+  "GitHub 今日飙升": "GitHub Daily #Trending",
+  "GitHub 月度霸榜": "GitHub Monthly Top",
+  "GitHub 新锐黑马": "GitHub Fresh AI",
   "HN 极客手搓": "Show HN",
+  "HN 深度热议": "HN Frontpage",
 };
 
 const state = {
   uiLang: localStorage.getItem("ai_radar_ui_lang") === "en" ? "en" : "zh",
   starredOnly: false,
+  digestMode: false,
+  digestWindowHours: 24,
   category: "all",
   readyOnly: false,
   videoOnly: false,
@@ -458,13 +486,38 @@ function renderPagination(total, page, totalPages, pageSize) {
 function renderCardsFromState() {
   const grid = document.getElementById("cards-grid");
   const dict = t();
-  document.getElementById("result-counter").textContent =
-    state.total > 0 ? dict.counterFmt(state.total, state.page, state.totalPages) : dict.zeroItems;
+  if (state.digestMode) {
+    document.getElementById("result-counter").textContent =
+      state.total > 0 ? dict.digestCounterFmt(state.total, state.digestWindowHours || 24) : dict.zeroItems;
+  } else {
+    document.getElementById("result-counter").textContent =
+      state.total > 0 ? dict.counterFmt(state.total, state.page, state.totalPages) : dict.zeroItems;
+  }
 
   if (!state.currentItems.length) {
     const checked = getCheckedSources();
-    const msg = !state.starredOnly && checked.length === 0 ? dict.noSourceEmpty : dict.noItemsEmpty;
+    const msg = !state.starredOnly && !state.digestMode && checked.length === 0 ? dict.noSourceEmpty : dict.noItemsEmpty;
     grid.innerHTML = `<div class="empty-state">${esc(msg)}</div>`;
+    renderPagination(0, 1, 1, state.pageSize);
+    updateTranslatePageButton();
+    return;
+  }
+
+  if (state.digestMode) {
+    const chunks = [];
+    let lastSec = "";
+    for (const it of state.currentItems) {
+      const sec = it.digest_section || "BUILDER";
+      if (sec !== lastSec) {
+        lastSec = sec;
+        const [secTitle, secSub] = (dict.digestSections && dict.digestSections[sec]) || [sec, ""];
+        chunks.push(
+          `<div class="digest-section-header"><span>${esc(secTitle)}</span><small>${esc(secSub)}</small></div>`
+        );
+      }
+      chunks.push(renderCard(it));
+    }
+    grid.innerHTML = chunks.join("");
     renderPagination(0, 1, 1, state.pageSize);
     updateTranslatePageButton();
     return;
@@ -478,7 +531,27 @@ function renderCardsFromState() {
 async function loadItems() {
   const grid = document.getElementById("cards-grid");
   const checked = getCheckedSources();
-  const dict = t();
+
+  if (state.digestMode) {
+    try {
+      const res = await fetch(`/api/digest?hours=${encodeURIComponent(state.hours || 24)}&limit=12`);
+      const data = await res.json();
+      updateCounts(data.source_counts);
+      state.currentItems = data.items || [];
+      state.total = data.total ?? state.currentItems.length;
+      state.page = 1;
+      state.totalPages = 1;
+      state.digestWindowHours = data.window_hours || 24;
+      renderCardsFromState();
+    } catch (err) {
+      state.currentItems = [];
+      state.total = 0;
+      grid.innerHTML = `<div class="empty-state">Error: ${esc(err.message)}</div>`;
+      renderPagination(0, 1, 1, state.pageSize);
+      updateTranslatePageButton();
+    }
+    return;
+  }
 
   if (!state.starredOnly && checked.length === 0) {
     state.currentItems = [];
@@ -571,14 +644,27 @@ function renderMetrics(item) {
     }
   }
   if (m.stars !== undefined) {
-    parts.push(`<span class="bm-highlight">★ ${Number(m.stars).toLocaleString()} Stars</span>`);
+    const starParts = [`★ ${Number(m.stars).toLocaleString()}`];
+    if (m.stars_today) {
+      starParts.push(state.uiLang === "en" ? `+${Number(m.stars_today).toLocaleString()} today` : `今日 +${Number(m.stars_today).toLocaleString()}`);
+    } else if (m.stars_month) {
+      starParts.push(state.uiLang === "en" ? `+${Number(m.stars_month).toLocaleString()}/mo` : `本月 +${Number(m.stars_month).toLocaleString()}`);
+    }
+    parts.push(`<span class="bm-highlight">${esc(starParts.join(" · "))}</span>`);
+  }
+  if (m.paper_upvotes !== undefined) {
+    parts.push(
+      `<span class="bm-highlight">${esc(
+        state.uiLang === "en" ? `🗳️ ${m.paper_upvotes} upvotes` : `🗳️ 论文投票 ${m.paper_upvotes}`
+      )}</span>`
+    );
   }
   if (m.bookmarks) {
     parts.push(
       `<span class="bm-highlight">${esc(dict.bmLabel(Number(m.bookmarks).toLocaleString(), m.bookmark_ratio))}</span>`
     );
   }
-  if (m.likes) {
+  if (m.likes && m.paper_upvotes === undefined && item.source !== "reddit") {
     parts.push(`<span>❤️ ${Number(m.likes).toLocaleString()}</span>`);
   }
   if (m.downloads) {
@@ -586,6 +672,12 @@ function renderMetrics(item) {
   }
   if (m.points) {
     parts.push(`<span>▲ ${m.points} pts · 💬 ${m.comments || 0}</span>`);
+  } else if (item.source === "reddit" && m.score !== undefined) {
+    parts.push(
+      `<span>${esc(
+        state.uiLang === "en" ? `▲ ${m.score} upvotes · 💬 ${m.comments || 0}` : `▲ ${m.score} 赞 · 💬 ${m.comments || 0}`
+      )}</span>`
+    );
   }
   return parts.join("");
 }
@@ -987,6 +1079,18 @@ async function triggerScan() {
 document.addEventListener("DOMContentLoaded", () => {
   applyStaticI18n();
   const starToggleBtn = document.getElementById("btn-starred-toggle");
+  const digestToggleBtn = document.getElementById("btn-digest-toggle");
+
+  function exitSpecialModes() {
+    if (state.starredOnly) {
+      state.starredOnly = false;
+      starToggleBtn.classList.remove("active");
+    }
+    if (state.digestMode) {
+      state.digestMode = false;
+      digestToggleBtn?.classList.remove("active");
+    }
+  }
 
   // Global UI Language Switch (中文 / EN)
   document.getElementById("ui-lang-switch").addEventListener("click", (e) => {
@@ -1005,10 +1109,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".source-toggle input").forEach((inp) => {
     inp.addEventListener("change", () => {
       inp.closest(".source-toggle").classList.toggle("checked", inp.checked);
-      if (state.starredOnly) {
-        state.starredOnly = false;
-        starToggleBtn.classList.remove("active");
-      }
+      exitSpecialModes();
       state.page = 1;
       loadItems();
     });
@@ -1019,8 +1120,18 @@ document.addEventListener("DOMContentLoaded", () => {
       inp.checked = true;
       inp.closest(".source-toggle").classList.add("checked");
     });
-    state.starredOnly = false;
-    starToggleBtn.classList.remove("active");
+    exitSpecialModes();
+    state.page = 1;
+    loadItems();
+  });
+
+  digestToggleBtn?.addEventListener("click", () => {
+    state.digestMode = !state.digestMode;
+    digestToggleBtn.classList.toggle("active", state.digestMode);
+    if (state.digestMode && state.starredOnly) {
+      state.starredOnly = false;
+      starToggleBtn.classList.remove("active");
+    }
     state.page = 1;
     loadItems();
   });
@@ -1028,6 +1139,10 @@ document.addEventListener("DOMContentLoaded", () => {
   starToggleBtn.addEventListener("click", () => {
     state.starredOnly = !state.starredOnly;
     starToggleBtn.classList.toggle("active", state.starredOnly);
+    if (state.starredOnly && state.digestMode) {
+      state.digestMode = false;
+      digestToggleBtn?.classList.remove("active");
+    }
     state.page = 1;
     loadItems();
   });
@@ -1048,6 +1163,10 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll("#category-chips .chip").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     btn.scrollIntoView?.({ behavior: "smooth", inline: "center", block: "nearest" });
+    if (state.digestMode) {
+      state.digestMode = false;
+      digestToggleBtn?.classList.remove("active");
+    }
     state.category = btn.dataset.cat;
     state.page = 1;
     loadItems();

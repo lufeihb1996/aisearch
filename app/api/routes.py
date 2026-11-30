@@ -22,7 +22,7 @@ from app.core.config import (
 )
 from app.core.database import radar_db
 from app.core.supabase_store import supabase_store
-from app.services.evidence_service import evidence_preparer
+from app.services.evidence_service import attach_project_evidence, evidence_preparer
 from app.services.external_ingestors import UA, external_ingestors
 from app.services.jev_judge_service import OFFICIAL, jev_judge
 from app.services.ranker_service import compute_signal_score, derive_canonical_key
@@ -277,6 +277,106 @@ async def list_items(
     )
 
 
+def _digest_platform(src: str) -> str:
+    return "x" if src in ("x", "x_home", "x_search") else (src or "other")
+
+
+def _digest_section_for(item: Dict[str, Any]) -> str:
+    cat = item.get("jev_category") or ""
+    badge = item.get("source_badge") or ""
+    if cat in ("MODEL_WEIGHTS", "IMAGE_VIDEO_AUDIO") or badge == "X 源头大神":
+        return "HEADLINE"
+    if cat in ("DEEP_INSIGHT", "LOCAL_HACK") or badge in ("HF 每日论文", "HN 深度热议", "X 硬核新知"):
+        return "INSIGHT"
+    return "BUILDER"
+
+
+def _digest_rank_score(item: Dict[str, Any]) -> float:
+    sig = float(item.get("signal_score") or 0.0)
+    if item.get("jev_evaluated"):
+        j = float(item.get("jev_score") or 0.0)
+        hype = float(item.get("jev_hype_prob") or 0.0)
+        if j < 58.0 or hype >= 68.0:
+            return -1.0
+        cat = item.get("jev_category") or ""
+        bonus = 4.0 if item.get("jev_playability") == "READY_NOW" else 0.0
+        if cat in ("DEEP_INSIGHT", "MODEL_WEIGHTS"):
+            bonus += 3.5
+        return j * 0.62 + sig * 0.38 + bonus - max(0.0, (hype - 40.0) * 0.3)
+    if sig < 66.0:
+        return -1.0
+    return sig * 0.80
+
+
+@router.get("/digest")
+async def daily_digest(hours: int = 24, limit: int = 12) -> Dict[str, Any]:
+    """
+    Curates a cross-source, deduplicated 'Daily Must-Read Top 12' briefing from the past 24h
+    (widening to 48h automatically if fewer than `limit` items exist in 24h), grouped into
+    Headlines / Deep Insights / Builder Tools so you can absorb the day's best AI knowledge in 3 minutes.
+    """
+    safe_limit = max(6, min(20, int(limit or 12)))
+    used_hours = max(12, int(hours or 24))
+    data = radar_db.query_items(source="all", sort="combo", hours=used_hours, page=1, page_size=90)
+    pool = list(data.get("items") or [])
+    if len(pool) < safe_limit and used_hours < 48:
+        used_hours = 48
+        data = radar_db.query_items(source="all", sort="combo", hours=used_hours, page=1, page_size=90)
+        pool = list(data.get("items") or [])
+
+    scored = []
+    for it in pool:
+        rk = _digest_rank_score(it)
+        if rk > 0:
+            scored.append((rk, it))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+
+    selected: List[Dict[str, Any]] = []
+    seen_ckey: set[str] = set()
+    plat_counts: Dict[str, int] = {}
+    author_counts: Dict[str, int] = {}
+
+    # Pass 1: strict platform diversity (max 3 per platform, max 1 per author)
+    # Pass 2: relax platform cap to 5 if needed to fill `safe_limit`
+    for max_per_plat in (3, 5):
+        for rk, it in scored:
+            if len(selected) >= safe_limit:
+                break
+            ckey = it.get("canonical_key") or it.get("id")
+            if not ckey or ckey in seen_ckey:
+                continue
+            plat = _digest_platform(it.get("source", ""))
+            author = (it.get("author_handle") or it.get("author") or "").lower()
+            if plat_counts.get(plat, 0) >= max_per_plat:
+                continue
+            if author and author_counts.get(author, 0) >= (2 if max_per_plat > 3 else 1):
+                continue
+            seen_ckey.add(ckey)
+            plat_counts[plat] = plat_counts.get(plat, 0) + 1
+            if author:
+                author_counts[author] = author_counts.get(author, 0) + 1
+            enriched = dict(it)
+            enriched["digest_section"] = _digest_section_for(it)
+            enriched["digest_rank_score"] = round(rk, 1)
+            selected.append(enriched)
+        if len(selected) >= safe_limit:
+            break
+
+    section_order = {"HEADLINE": 0, "INSIGHT": 1, "BUILDER": 2}
+    selected.sort(key=lambda x: (section_order.get(x.get("digest_section", "BUILDER"), 9), -x.get("digest_rank_score", 0)))
+
+    return {
+        "ok": True,
+        "items": selected,
+        "total": len(selected),
+        "page": 1,
+        "page_size": safe_limit,
+        "total_pages": 1,
+        "window_hours": used_hours,
+        "source_counts": data.get("source_counts", {}),
+    }
+
+
 @router.post("/scan")
 async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
     t_start = time.time()
@@ -293,13 +393,13 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
 
     # 1) Public sources need no keys: start them immediately.
     if "huggingface" in enabled:
-        tasks["huggingface"] = asyncio.create_task(external_ingestors.fetch_huggingface_trending(limit=20))
+        tasks["huggingface"] = asyncio.create_task(external_ingestors.fetch_huggingface_trending(limit=26))
     if "github" in enabled:
-        tasks["github"] = asyncio.create_task(external_ingestors.fetch_github_surging_repos(days=12, limit=20))
+        tasks["github"] = asyncio.create_task(external_ingestors.fetch_github_surging_repos(days=7, limit=28))
     if "reddit" in enabled:
         tasks["reddit"] = asyncio.create_task(external_ingestors.fetch_reddit_communities())
     if "hackernews" in enabled:
-        tasks["hackernews"] = asyncio.create_task(external_ingestors.fetch_hackernews_show_hn(limit=18))
+        tasks["hackernews"] = asyncio.create_task(external_ingestors.fetch_hackernews_show_hn(limit=26))
 
     # 2) Meanwhile verify the admin and load keys (X cookies / TypeSafe) from Supabase.
     admin_task = asyncio.create_task(_is_admin_authenticated(request))
@@ -429,6 +529,15 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
             priority_ids=fresh_high_ids,
         )
         if to_translate:
+            ev_by_id = {it["id"]: it["project_evidence"] for it in to_judge if it.get("project_evidence")}
+            need_ev = []
+            for it in to_translate:
+                if it["id"] in ev_by_id:
+                    it["project_evidence"] = ev_by_id[it["id"]]
+                else:
+                    need_ev.append(it)
+            if need_ev:
+                await attach_project_evidence(need_ev)
             zh_map = await jev_judge.translate_and_distill_batch(
                 to_translate,
                 model_override=req.translate_model or "deepseek/deepseek-v4-flash",
@@ -479,6 +588,7 @@ async def manual_translate_items(req: TranslateRequest) -> Dict[str, Any]:
     if not items:
         return {"ok": True, "translated": 0, "results": {}}
 
+    await attach_project_evidence(items)
     zh_map = await jev_judge.translate_and_distill_batch(
         items, model_override="deepseek/deepseek-v4-flash"
     )

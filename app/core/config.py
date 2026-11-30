@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     # Do not collect Chinese-language posts from X (timelines and searches).
     X_EXCLUDE_CHINESE: bool = True
 
+    # Primary AI labs & high-signal builders tracked directly via X search so major drops never slip by.
+    X_VIP_ACCOUNTS: str = (
+        "OpenAI,AnthropicAI,GoogleDeepMind,Alibaba_Qwen,deepseek_ai,xai,MistralAI,bfl_ml,huggingface,"
+        "karpathy,simonw,ggerganov,amasad,swyx,DrJimFan,ylecun"
+    )
+
 
 settings = Settings()
 

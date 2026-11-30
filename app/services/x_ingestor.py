@@ -12,8 +12,8 @@ from app.services.ranker_service import (
     classify_project_link,
     compute_signal_score,
     derive_canonical_key,
-    is_obvious_spam_or_offtopic,
     is_chinese_post,
+    is_obvious_spam_or_offtopic,
     needs_reply_link_rescue,
 )
 
@@ -22,7 +22,6 @@ logger = logging.getLogger(__name__)
 BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-# Fallback query IDs verified live; dynamically refreshed from x.com/home JS bundles
 DEFAULT_OPS: Dict[str, Tuple[str, List[str]]] = {
     "HomeTimeline": ("KmJCeZ__ef1fNos7tKN_fg", []),
     "HomeLatestTimeline": ("IVA5BUbeYPTrpYekQH7jiA", []),
@@ -66,11 +65,21 @@ DEFAULT_FEATURES = {
     "rweb_video_timestamps_enabled": True,
 }
 
+DEFAULT_FIELD_TOGGLES = {
+    "withArticleRichContentState": True,
+    "withArticlePlainText": False,
+    "withGrokAnalyze": False,
+    "withDisallowedReplyControls": False,
+}
+
+TARGET_OPS = ("HomeTimeline", "HomeLatestTimeline", "SearchTimeline", "TweetDetail")
+
 
 class XIngestor:
     def __init__(self) -> None:
         self._ops_cache: Dict[str, Tuple[str, Dict[str, bool]]] = {}
         self._ops_cached_at: float = 0.0
+        self._ops_lock = asyncio.Lock()
 
     def is_configured(self) -> bool:
         return bool((settings.TWITTER_AUTH_TOKEN or "").strip() and (settings.TWITTER_CT0 or "").strip())
@@ -92,52 +101,94 @@ class XIngestor:
             "user-agent": UA,
         }
 
-    async def _ensure_graphql_ops(self, client: httpx.AsyncClient) -> None:
-        if self._ops_cache and (time.time() - self._ops_cached_at) < 1800:
-            return
-        try:
-            rh = await client.get(
-                "https://x.com/home",
-                cookies=self._cookies(),
-                headers={"user-agent": UA, "accept": "text/html"},
+    def _scan_js_for_ops(self, js_text: str) -> None:
+        for op in TARGET_OPS:
+            # Match full metadata with featureSwitches first
+            mo = re.search(
+                rf'queryId:"([^"]+)",operationName:"{op}",operationType:"[^"]+",metadata:\{{featureSwitches:\[([^\]]*)\]',
+                js_text,
             )
-            if rh.status_code != 200:
+            if mo:
+                qid = mo.group(1)
+                switches = re.findall(r'"([^"]+)"', mo.group(2))
+                feats = dict(DEFAULT_FEATURES)
+                for s in switches:
+                    feats.setdefault(s, True)
+                self._ops_cache[op] = (qid, feats)
+                continue
+            # Fallback if bundle format omits featureSwitches
+            mo_simple = re.search(rf'queryId:"([^"]+)",operationName:"{op}"', js_text)
+            if mo_simple and op not in self._ops_cache:
+                self._ops_cache[op] = (mo_simple.group(1), dict(DEFAULT_FEATURES))
+
+    async def _ensure_graphql_ops(
+        self, client: httpx.AsyncClient, needed_op: Optional[str] = None, force: bool = False
+    ) -> None:
+        async with self._ops_lock:
+            now = time.time()
+            if (
+                not force
+                and self._ops_cache
+                and (now - self._ops_cached_at) < 1800
+                and (needed_op is None or needed_op in self._ops_cache)
+            ):
                 return
-            html = rh.text
-            bundle_urls: List[str] = []
-            main_js = re.findall(r"https://abs\.twimg\.com/responsive-web/client-web/main\.[a-zA-Z0-9._-]+\.js", html)
-            if main_js:
-                bundle_urls.append(main_js[0])
+            try:
+                rh = await client.get(
+                    "https://x.com/home",
+                    cookies=self._cookies(),
+                    headers={"user-agent": UA, "accept": "text/html"},
+                )
+                if rh.status_code != 200:
+                    logger.warning(f"x.com/home bundle discovery HTTP {rh.status_code}")
+                    return
+                page_html = rh.text
+                bundle_urls: List[str] = []
+                seen_b: Set[str] = set()
 
-            m_home_chunk = re.search(r'(\d+):"(shared~bundle\.[^"]*HomeTimeline[^"]*)"', html)
-            if m_home_chunk:
-                cid, cname = m_home_chunk.group(1), m_home_chunk.group(2)
-                m_hashes = re.findall(rf'{cid}:"([a-f0-9]+)"', html)
-                if m_hashes:
-                    bundle_urls.append(
-                        f"https://abs.twimg.com/responsive-web/client-web/{cname}.{m_hashes[-1]}a.js"
-                    )
+                def _push_bundle(u: str) -> None:
+                    if u and u not in seen_b:
+                        seen_b.add(u)
+                        bundle_urls.append(u)
 
-            for b_url in bundle_urls:
-                rb = await client.get(b_url, headers={"user-agent": UA})
-                if rb.status_code != 200:
-                    continue
-                for op in ("HomeTimeline", "HomeLatestTimeline", "SearchTimeline", "TweetDetail"):
-                    mo = re.search(
-                        rf'queryId:"([^"]+)",operationName:"{op}",operationType:"[^"]+",metadata:\{{featureSwitches:\[([^\]]*)\]',
-                        rb.text,
-                    )
-                    if mo:
-                        qid = mo.group(1)
-                        switches = re.findall(r'"([^"]+)"', mo.group(2))
-                        feats = dict(DEFAULT_FEATURES)
-                        for s in switches:
-                            feats[s] = True
-                        self._ops_cache[op] = (qid, feats)
-            if self._ops_cache:
-                self._ops_cached_at = time.time()
-        except Exception as e:
-            logger.warning(f"GraphQL bundle discovery warning: {e}")
+                # 1. Direct script tags (both client-web and x-web bundles)
+                for u in re.findall(
+                    r"https://abs\.twimg\.com/(?:responsive-web/client-web|x-web)[^\"'\s<>\\]+\.js", page_html
+                ):
+                    _push_bundle(u)
+
+                # 2. Webpack lazy chunk map for HomeTimeline, Search, TweetDetail / Conversation
+                chunk_matches = re.findall(
+                    r'([A-Za-z0-9_]+):"(?:shared~|bundle\.)?([^"]*(?:HomeTimeline|Search|TweetDetail|Conversation|Explore)[^"]*)"',
+                    page_html,
+                )
+                # Reconstruct full chunk names carefully from raw `<id>:"<chunk_name>"`
+                raw_chunks = re.findall(
+                    r'(\d+):"([^"]*(?:HomeTimeline|Search|TweetDetail|Conversation|Explore)[^"]*)"',
+                    page_html,
+                )
+                for cid, cname in raw_chunks[:10]:
+                    m_hashes = re.findall(rf'\b{re.escape(cid)}:"([a-f0-9]{{6,12}})"', page_html)
+                    if m_hashes:
+                        _push_bundle(f"https://abs.twimg.com/responsive-web/client-web/{cname}.{m_hashes[-1]}a.js")
+
+                _ = chunk_matches  # keep lint clean if raw_chunks already covered numeric IDs
+
+                # Fetch discovered JS bundles concurrently (capped at 8)
+                resps = await asyncio.gather(
+                    *[client.get(b_url, headers={"user-agent": UA}) for b_url in bundle_urls[:8]],
+                    return_exceptions=True,
+                )
+                for rb in resps:
+                    if isinstance(rb, Exception) or rb.status_code != 200:
+                        continue
+                    self._scan_js_for_ops(rb.text)
+
+                if self._ops_cache:
+                    self._ops_cached_at = time.time()
+                    logger.info(f"X GraphQL ops refreshed: {list(self._ops_cache.keys())}")
+            except Exception as e:
+                logger.warning(f"GraphQL bundle discovery warning: {e}")
 
     def _get_op(self, op: str) -> Tuple[str, Dict[str, bool]]:
         if op in self._ops_cache:
@@ -169,7 +220,6 @@ class XIngestor:
                 seen_urls.add(info["url"])
                 links.append(info)
 
-        # Standard entities + note_tweet entities
         for u_ent in (legacy.get("entities", {}) or {}).get("urls", []) or []:
             _add_url(u_ent.get("expanded_url") or u_ent.get("url"))
 
@@ -181,14 +231,12 @@ class XIngestor:
         for u_ent in (note_res.get("entity_set", {}) or {}).get("urls", []) or []:
             _add_url(u_ent.get("expanded_url") or u_ent.get("url"))
 
-        # Card URL (e.g. HuggingFace or blog preview cards!)
         card_legacy = (tweet_obj.get("card", {}) or {}).get("legacy", {}) or {}
         for bv in card_legacy.get("binding_values", []) or []:
             val = (bv.get("value", {}) or {}).get("string_value", "")
             if val and val.startswith(("http://", "https://")):
                 _add_url(val)
 
-        # Media (video .mp4 + thumbnail image)
         video_url = ""
         image_url = ""
         media_list = (legacy.get("extended_entities", {}) or {}).get("media", []) or (
@@ -205,7 +253,6 @@ class XIngestor:
                     mp4s.sort(key=lambda v: int(v.get("bitrate", 0) or 0), reverse=True)
                     video_url = mp4s[0]["url"]
 
-        # Card thumbnail fallback (e.g. HuggingFace / GitHub card preview image)
         if not image_url:
             for bv in card_legacy.get("binding_values", []) or []:
                 img_v = (bv.get("value", {}) or {}).get("image_value", {}) or {}
@@ -225,7 +272,6 @@ class XIngestor:
         if not legacy:
             return None
 
-        # Skip retweets without commentary
         if legacy.get("retweeted_status_result"):
             return None
 
@@ -251,16 +297,13 @@ class XIngestor:
             .get("text")
         )
         full_text = (note_text or legacy.get("full_text") or "").strip()
-        # Strip trailing t.co links from display text
         clean_text = re.sub(r"https?://t\.co/[A-Za-z0-9]+", "", full_text).strip()
 
-        # Skip Chinese-language posts entirely (judged on the author's own words, before quote merging).
         if settings.X_EXCLUDE_CHINESE and is_chinese_post(clean_text, legacy.get("lang")):
             return None
 
         links, video_url, image_url = cls._extract_media_and_urls(raw_res)
 
-        # Penetrate Quote Tweet! If author quoted a launch tweet, merge its text, links, and demo video!
         quoted = (raw_res.get("quoted_status_result", {}) or {}).get("result", {})
         if "tweet" in quoted:
             quoted = quoted["tweet"]
@@ -311,7 +354,7 @@ class XIngestor:
             "author_handle": f"@{handle}",
             "author_followers": followers,
             "raw_title": first_line,
-            "raw_text": clean_text[:2000],
+            "raw_text": clean_text[:2200],
             "original_url": f"https://x.com/{handle}/status/{tid}",
             "project_links": links,
             "video_url": video_url,
@@ -345,13 +388,24 @@ class XIngestor:
                 if "promoted" in eid.lower():
                     continue
                 item_content = content.get("itemContent", {}) or {}
-                if item_content.get("promotedMetadata"):
-                    continue
-                tr = (item_content.get("tweet_results", {}) or {}).get("result", {})
-                if tr:
-                    item = cls._parse_tweet_result(tr, source, badge)
-                    if item:
-                        parsed_items.append(item)
+                if item_content:
+                    if item_content.get("promotedMetadata"):
+                        continue
+                    tr = (item_content.get("tweet_results", {}) or {}).get("result", {})
+                    if tr:
+                        item = cls._parse_tweet_result(tr, source, badge)
+                        if item:
+                            parsed_items.append(item)
+                # Also extract tweets inside TimelineTimelineModule (e.g. X Search Top / media carousels)
+                for sub in content.get("items") or []:
+                    sub_ic = ((sub.get("item") or {}).get("itemContent") or {})
+                    if sub_ic.get("promotedMetadata"):
+                        continue
+                    tr = (sub_ic.get("tweet_results", {}) or {}).get("result", {})
+                    if tr:
+                        item = cls._parse_tweet_result(tr, source, badge)
+                        if item:
+                            parsed_items.append(item)
         return parsed_items, next_cursor
 
     async def fetch_personal_feeds(self, pages_for_you: int = 2, pages_following: int = 2) -> List[Dict[str, Any]]:
@@ -379,8 +433,8 @@ class XIngestor:
                             cookies=self._cookies(),
                             headers=self._api_headers(),
                         )
-                        if resp.status_code in (400, 404):
-                            await self._ensure_graphql_ops(client)
+                        if resp.status_code in (400, 404, 422):
+                            await self._ensure_graphql_ops(client, needed_op=op_name, force=True)
                             qid, feats = self._get_op(op_name)
                             resp = await client.post(
                                 f"https://x.com/i/api/graphql/{qid}/{op_name}",
@@ -423,38 +477,49 @@ class XIngestor:
             return []
         proxy = get_system_proxy()
         collected: Dict[str, Dict[str, Any]] = {}
-        async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=8.5) as client:
+        async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=9.0) as client:
+            if "SearchTimeline" not in self._ops_cache:
+                await self._ensure_graphql_ops(client, needed_op="SearchTimeline")
+
             async def _one_query(raw_q: str, badge: str) -> None:
                 qid, feats = self._get_op("SearchTimeline")
-                if settings.X_EXCLUDE_CHINESE and "-lang:zh" not in raw_q:
-                    raw_q = f"{raw_q} -lang:zh"  # ask X to skip Chinese results server-side
+                eff_q = raw_q
+                if settings.X_EXCLUDE_CHINESE and "-lang:zh" not in eff_q and "from:" not in eff_q:
+                    eff_q = f"{eff_q} -lang:zh"
                 variables = {
-                    "rawQuery": raw_q,
+                    "rawQuery": eff_q,
                     "count": 25,
                     "querySource": "typed_query",
                     "product": "Top",
                 }
+                params = {
+                    "variables": json.dumps(variables),
+                    "features": json.dumps(feats),
+                    "fieldToggles": json.dumps(DEFAULT_FIELD_TOGGLES),
+                }
                 try:
                     resp = await client.get(
                         f"https://x.com/i/api/graphql/{qid}/SearchTimeline",
-                        params={"variables": json.dumps(variables), "features": json.dumps(feats)},
+                        params=params,
                         cookies=self._cookies(),
                         headers=self._api_headers(),
                     )
-                    if resp.status_code in (400, 404):
-                        await self._ensure_graphql_ops(client)
+                    if resp.status_code in (400, 404, 422):
+                        await self._ensure_graphql_ops(client, needed_op="SearchTimeline", force=True)
                         qid, feats = self._get_op("SearchTimeline")
+                        params["features"] = json.dumps(feats)
                         resp = await client.get(
                             f"https://x.com/i/api/graphql/{qid}/SearchTimeline",
-                            params={"variables": json.dumps(variables), "features": json.dumps(feats)},
+                            params=params,
                             cookies=self._cookies(),
                             headers=self._api_headers(),
                         )
                     if resp.status_code != 200:
+                        logger.warning(f"SearchTimeline ({badge}) HTTP {resp.status_code}: {resp.text[:160]}")
                         return
+                    payload = resp.json()
                     instructions = (
-                        resp.json()
-                        .get("data", {})
+                        (payload.get("data") or {})
                         .get("search_by_raw_query", {})
                         .get("search_timeline", {})
                         .get("timeline", {})
@@ -463,6 +528,10 @@ class XIngestor:
                     batch, _ = self._extract_entries_from_instructions(instructions, "x_search", badge)
                     for b in batch:
                         if b["id"] not in known_x_ids:
+                            # Keep X 源头大神 badge if an item matches multiple streams
+                            prev = collected.get(b["id"])
+                            if prev and prev.get("source_badge") == "X 源头大神":
+                                continue
                             collected[b["id"]] = b
                 except Exception as e:
                     logger.warning(f"X search warning ({badge}): {e}")
@@ -470,16 +539,34 @@ class XIngestor:
             await asyncio.gather(*[_one_query(rq, bg) for rq, bg in queries])
         return list(collected.values())
 
+    def _build_vip_queries(self) -> List[Tuple[str, str]]:
+        handles = [
+            h.strip().lstrip("@")
+            for h in (settings.X_VIP_ACCOUNTS or "").split(",")
+            if re.match(r"^[A-Za-z0-9_]{1,30}$", h.strip().lstrip("@"))
+        ]
+        out: List[Tuple[str, str]] = []
+        # Split into compact chunks of 8 handles so X search query length stays well below limits
+        for idx in range(0, len(handles), 8):
+            group = handles[idx : idx + 8]
+            if group:
+                from_clause = " OR ".join(f"from:{h}" for h in group)
+                out.append((f"({from_clause}) min_faves:30 within_time:48h -is:retweet -filter:replies", "X 源头大神"))
+        return out
+
     async def fetch_open_launches(self) -> List[Dict[str, Any]]:
-        return await self._run_search_queries(
-            [
-                (
-                    '("github.com" OR "huggingface.co" OR "open weights" OR comfyui OR gguf) min_faves:80 within_time:48h -is:retweet -filter:replies -"bookmark this" -"10 repos"',
-                    "X 开源高热",
-                )
-            ],
-            set(),
-        )
+        queries: List[Tuple[str, str]] = [
+            (
+                '("github.com" OR "huggingface.co" OR "open weights" OR comfyui OR gguf OR mcp) min_faves:80 within_time:48h -is:retweet -filter:replies -"bookmark this" -"10 repos"',
+                "X 开源高热",
+            ),
+            (
+                '("technical report" OR "arxiv.org" OR "post-training" OR "we trained" OR "benchmark" OR "architecture") (llm OR agent OR model OR vlm OR rlhf OR gpu) min_faves:120 within_time:48h -is:retweet -filter:replies -"giveaway"',
+                "X 硬核新知",
+            ),
+            *self._build_vip_queries(),
+        ]
+        return await self._run_search_queries(queries, set())
 
     async def fetch_reverse_hot_terms(
         self, hot_terms: List[str], known_x_ids: Set[str]
@@ -508,16 +595,20 @@ class XIngestor:
         merged = {it["id"]: it for it in [*open_res, *rev_res] if it["id"] not in known_x_ids}
         return list(merged.values())
 
-    async def rescue_author_reply_links(self, candidates: List[Dict[str, Any]], max_checks: int = 6) -> Dict[str, List[Dict[str, str]]]:
+    async def rescue_author_reply_links(
+        self, candidates: List[Dict[str, Any]], max_checks: int = 6
+    ) -> Dict[str, List[Dict[str, str]]]:
         """
         Penetrates 'Links in first comment 👇' on X:
-        Fetches TweetDetail for top candidates missing direct links and extracts URLs posted by the author in replies!
+        Fetches TweetDetail for top candidates missing direct links and extracts URLs posted by the author in replies.
         """
         if not self.is_configured():
             return {}
         targets = [
-            c for c in candidates
-            if c.get("source", "").startswith("x_") and needs_reply_link_rescue(c.get("raw_text", ""), c.get("project_links", []))
+            c
+            for c in candidates
+            if c.get("source", "").startswith("x_")
+            and needs_reply_link_rescue(c.get("raw_text", ""), c.get("project_links", []))
         ][:max_checks]
         if not targets:
             return {}
@@ -525,11 +616,13 @@ class XIngestor:
         proxy = get_system_proxy()
         rescued: Dict[str, List[Dict[str, str]]] = {}
         sem = asyncio.Semaphore(6)
-        async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=6.0) as client:
-            qid, feats = self._get_op("TweetDetail")
+        async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=6.5) as client:
+            if "TweetDetail" not in self._ops_cache:
+                await self._ensure_graphql_ops(client, needed_op="TweetDetail")
 
             async def _rescue_one(item: Dict[str, Any]) -> None:
                 async with sem:
+                    qid, feats = self._get_op("TweetDetail")
                     tid = item.get("tweet_id") or item["id"].removeprefix("x:")
                     author_handle = (item.get("author_handle") or "").lstrip("@").lower()
                     variables = {
@@ -542,18 +635,33 @@ class XIngestor:
                         "withBirdwatchNotes": True,
                         "withVoice": True,
                     }
+                    params = {
+                        "variables": json.dumps(variables),
+                        "features": json.dumps(feats),
+                        "fieldToggles": json.dumps(DEFAULT_FIELD_TOGGLES),
+                    }
                     try:
                         resp = await client.get(
                             f"https://x.com/i/api/graphql/{qid}/TweetDetail",
-                            params={"variables": json.dumps(variables), "features": json.dumps(feats)},
+                            params=params,
                             cookies=self._cookies(),
                             headers=self._api_headers(),
                         )
+                        if resp.status_code in (400, 404, 422):
+                            await self._ensure_graphql_ops(client, needed_op="TweetDetail", force=True)
+                            qid, feats = self._get_op("TweetDetail")
+                            params["features"] = json.dumps(feats)
+                            resp = await client.get(
+                                f"https://x.com/i/api/graphql/{qid}/TweetDetail",
+                                params=params,
+                                cookies=self._cookies(),
+                                headers=self._api_headers(),
+                            )
                         if resp.status_code != 200:
+                            logger.debug(f"TweetDetail HTTP {resp.status_code} for {tid}")
                             return
                         instructions = (
-                            resp.json()
-                            .get("data", {})
+                            (resp.json().get("data") or {})
                             .get("threaded_conversation_with_injections_v2", {})
                             .get("instructions", [])
                         )
@@ -581,7 +689,11 @@ class XIngestor:
                                     ).lower()
                                     lks, _, _ = self._extract_media_and_urls(tr)
                                     for lk in lks:
-                                        if r_handle == author_handle or lk.get("kind") in ("github", "huggingface", "hf_space"):
+                                        if r_handle == author_handle or lk.get("kind") in (
+                                            "github",
+                                            "huggingface",
+                                            "hf_space",
+                                        ):
                                             if lk["url"] not in seen_u:
                                                 seen_u.add(lk["url"])
                                                 lk["label"] = f"💬评论区抠出 · {lk['label']}"

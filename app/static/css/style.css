@@ -297,6 +297,45 @@ input:focus {
   font-weight: 600;
 }
 
+.digest-tab {
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.digest-tab:hover {
+  border-color: rgba(251, 191, 36, 0.6);
+  background: rgba(251, 191, 36, 0.14);
+}
+
+.digest-tab.active {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(59, 130, 246, 0.24));
+  color: #fef3c7;
+  border-color: rgba(251, 191, 36, 0.72);
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.18);
+}
+
+.digest-section-header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  margin-top: 4px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.65);
+  border-left: 3px solid var(--accent);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.digest-section-header small {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .chip {
   border-radius: 999px;
 }
