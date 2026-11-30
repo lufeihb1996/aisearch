@@ -159,18 +159,95 @@ class SupabaseRadarStore:
         data = resp.json() or {}
         return int(data.get("inserted", 0)), list(data.get("new_ids") or [])
 
+    @staticmethod
+    def _balance_unevaluated_by_subchannel(
+        rows: List[Dict[str, Any]],
+        limit: int,
+        priority_ids: Optional[List[str]] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Sub-channel round-robin so high-download HF models or link-heavy posts never starve
+        `HF 每日论文`, `HF Space 试玩榜`, `GitHub 月度霸榜`, `HN 深度热议`, or `r/LocalLLaMA`.
+        """
+        target = max(1, int(limit or 26))
+        prio_set = {pid for pid in (priority_ids or []) if pid}
+
+        buckets: Dict[str, List[Dict[str, Any]]] = {}
+        for r in rows:
+            iid = str(r.get("id") or "")
+            if not iid or iid.startswith("hf:dataset:"):
+                continue
+            badge = (r.get("source_badge") or r.get("source") or "other").strip()
+            buckets.setdefault(badge, []).append(r)
+
+        if not buckets:
+            return []
+
+        for badge_items in buckets.values():
+            badge_items.sort(
+                key=lambda x: (
+                    0 if x.get("id") in prio_set else 1,
+                    -float(x.get("signal_score") or 0.0),
+                    -int(x.get("created_at_ts") or 0),
+                )
+            )
+
+        # Higher-knowledge / primary discovery channels get 2 seats per wave; supplementary get 1.
+        high_quota_badges = {
+            "HF 每日论文",
+            "HN 深度热议",
+            "HN 极客手搓",
+            "GitHub 今日飙升",
+            "GitHub 新锐黑马",
+            "GitHub 暴涨新库",
+            "Reddit r/LocalLLaMA",
+            "X 为你推荐",
+        }
+        ordered_badges = sorted(
+            buckets.keys(),
+            key=lambda b: (
+                0 if any(it.get("id") in prio_set for it in buckets[b]) else 1,
+                0 if b in high_quota_badges else 1,
+                -float(buckets[b][0].get("signal_score") or 0.0),
+            ),
+        )
+
+        selected: List[Dict[str, Any]] = []
+        cursors: Dict[str, int] = {b: 0 for b in ordered_badges}
+        while len(selected) < target:
+            progressed = False
+            for b in ordered_badges:
+                quota = 2 if b in high_quota_badges else 1
+                items_b = buckets[b]
+                cur = cursors[b]
+                take = 0
+                while cur < len(items_b) and take < quota and len(selected) < target:
+                    selected.append(items_b[cur])
+                    cur += 1
+                    take += 1
+                    progressed = True
+                cursors[b] = cur
+                if len(selected) >= target:
+                    break
+            if not progressed:
+                break
+
+        return selected
+
     def get_unevaluated_top(
         self,
         limit: int = 28,
         preferred_sources: Optional[List[str]] = None,
         priority_ids: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
+        safe_limit = max(1, int(limit or 28))
+        pool_limit = min(100, max(safe_limit * 3, 90))
         clean_prio = [pid for pid in (priority_ids or []) if pid][:300]
         resp = self._get_client().post(
             self._rest_url("rpc/radar_get_unevaluated_top"),
             headers=self._headers(),
             json={
-                "p_limit": int(limit or 28),
+                "p_limit": pool_limit,
                 "p_sources": list(preferred_sources) if preferred_sources else None,
                 "p_priority_ids": clean_prio if clean_prio else None,
                 "p_min_signal": float(settings.JEV_MIN_SIGNAL),
@@ -178,7 +255,8 @@ class SupabaseRadarStore:
             },
         )
         resp.raise_for_status()
-        return [self._normalize_row(r) for r in (resp.json() or [])]
+        normalized = [self._normalize_row(r) for r in (resp.json() or [])]
+        return self._balance_unevaluated_by_subchannel(normalized, safe_limit, clean_prio)
 
     def get_untranslated_approved(
         self,

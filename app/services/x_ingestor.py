@@ -25,7 +25,6 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 DEFAULT_OPS: Dict[str, Tuple[str, List[str]]] = {
     "HomeTimeline": ("KmJCeZ__ef1fNos7tKN_fg", []),
     "HomeLatestTimeline": ("IVA5BUbeYPTrpYekQH7jiA", []),
-    "SearchTimeline": ("vLHjqbDv7TPFMBkIIO1nOA", []),
     "TweetDetail": ("dQDdKtt882nl-Km98FJGSQ", []),
 }
 
@@ -72,7 +71,7 @@ DEFAULT_FIELD_TOGGLES = {
     "withDisallowedReplyControls": False,
 }
 
-TARGET_OPS = ("HomeTimeline", "HomeLatestTimeline", "SearchTimeline", "TweetDetail")
+TARGET_OPS = ("HomeTimeline", "HomeLatestTimeline", "TweetDetail")
 
 
 class XIngestor:
@@ -469,131 +468,6 @@ class XIngestor:
             )
 
         return list(collected.values())
-
-    async def _run_search_queries(
-        self, queries: List[Tuple[str, str]], known_x_ids: Set[str]
-    ) -> List[Dict[str, Any]]:
-        if not self.is_configured() or not queries:
-            return []
-        proxy = get_system_proxy()
-        collected: Dict[str, Dict[str, Any]] = {}
-        async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=9.0) as client:
-            if "SearchTimeline" not in self._ops_cache:
-                await self._ensure_graphql_ops(client, needed_op="SearchTimeline")
-
-            async def _one_query(raw_q: str, badge: str) -> None:
-                qid, feats = self._get_op("SearchTimeline")
-                eff_q = raw_q
-                if settings.X_EXCLUDE_CHINESE and "-lang:zh" not in eff_q and "from:" not in eff_q:
-                    eff_q = f"{eff_q} -lang:zh"
-                variables = {
-                    "rawQuery": eff_q,
-                    "count": 25,
-                    "querySource": "typed_query",
-                    "product": "Top",
-                }
-                params = {
-                    "variables": json.dumps(variables),
-                    "features": json.dumps(feats),
-                    "fieldToggles": json.dumps(DEFAULT_FIELD_TOGGLES),
-                }
-                try:
-                    resp = await client.get(
-                        f"https://x.com/i/api/graphql/{qid}/SearchTimeline",
-                        params=params,
-                        cookies=self._cookies(),
-                        headers=self._api_headers(),
-                    )
-                    if resp.status_code in (400, 404, 422):
-                        await self._ensure_graphql_ops(client, needed_op="SearchTimeline", force=True)
-                        qid, feats = self._get_op("SearchTimeline")
-                        params["features"] = json.dumps(feats)
-                        resp = await client.get(
-                            f"https://x.com/i/api/graphql/{qid}/SearchTimeline",
-                            params=params,
-                            cookies=self._cookies(),
-                            headers=self._api_headers(),
-                        )
-                    if resp.status_code != 200:
-                        logger.warning(f"SearchTimeline ({badge}) HTTP {resp.status_code}: {resp.text[:160]}")
-                        return
-                    payload = resp.json()
-                    instructions = (
-                        (payload.get("data") or {})
-                        .get("search_by_raw_query", {})
-                        .get("search_timeline", {})
-                        .get("timeline", {})
-                        .get("instructions", [])
-                    )
-                    batch, _ = self._extract_entries_from_instructions(instructions, "x_search", badge)
-                    for b in batch:
-                        if b["id"] not in known_x_ids:
-                            # Keep X 源头大神 badge if an item matches multiple streams
-                            prev = collected.get(b["id"])
-                            if prev and prev.get("source_badge") == "X 源头大神":
-                                continue
-                            collected[b["id"]] = b
-                except Exception as e:
-                    logger.warning(f"X search warning ({badge}): {e}")
-
-            await asyncio.gather(*[_one_query(rq, bg) for rq, bg in queries])
-        return list(collected.values())
-
-    def _build_vip_queries(self) -> List[Tuple[str, str]]:
-        handles = [
-            h.strip().lstrip("@")
-            for h in (settings.X_VIP_ACCOUNTS or "").split(",")
-            if re.match(r"^[A-Za-z0-9_]{1,30}$", h.strip().lstrip("@"))
-        ]
-        out: List[Tuple[str, str]] = []
-        # Split into compact chunks of 8 handles so X search query length stays well below limits
-        for idx in range(0, len(handles), 8):
-            group = handles[idx : idx + 8]
-            if group:
-                from_clause = " OR ".join(f"from:{h}" for h in group)
-                out.append((f"({from_clause}) min_faves:30 within_time:48h -is:retweet -filter:replies", "X 源头大神"))
-        return out
-
-    async def fetch_open_launches(self) -> List[Dict[str, Any]]:
-        queries: List[Tuple[str, str]] = [
-            (
-                '("github.com" OR "huggingface.co" OR "open weights" OR comfyui OR gguf OR mcp) min_faves:80 within_time:48h -is:retweet -filter:replies -"bookmark this" -"10 repos"',
-                "X 开源高热",
-            ),
-            (
-                '("technical report" OR "arxiv.org" OR "post-training" OR "we trained" OR "benchmark" OR "architecture") (llm OR agent OR model OR vlm OR rlhf OR gpu) min_faves:120 within_time:48h -is:retweet -filter:replies -"giveaway"',
-                "X 硬核新知",
-            ),
-            *self._build_vip_queries(),
-        ]
-        return await self._run_search_queries(queries, set())
-
-    async def fetch_reverse_hot_terms(
-        self, hot_terms: List[str], known_x_ids: Set[str]
-    ) -> List[Dict[str, Any]]:
-        clean_terms: List[str] = []
-        for t in hot_terms:
-            slug = t.split("/")[-1].strip()
-            if 4 <= len(slug) <= 28 and re.match(r"^[A-Za-z0-9._-]+$", slug):
-                clean_terms.append(f'"{slug}"')
-            if len(clean_terms) >= 4:
-                break
-        if not clean_terms:
-            return []
-        return await self._run_search_queries(
-            [(f"({' OR '.join(clean_terms)}) min_faves:15 -is:retweet -filter:replies", "X 热榜联动")],
-            known_x_ids,
-        )
-
-    async def fetch_broad_launches_and_reverse_terms(
-        self, hot_terms: List[str], known_x_ids: Set[str]
-    ) -> List[Dict[str, Any]]:
-        open_res, rev_res = await asyncio.gather(
-            self.fetch_open_launches(),
-            self.fetch_reverse_hot_terms(hot_terms, known_x_ids),
-        )
-        merged = {it["id"]: it for it in [*open_res, *rev_res] if it["id"] not in known_x_ids}
-        return list(merged.values())
 
     async def rescue_author_reply_links(
         self, candidates: List[Dict[str, Any]], max_checks: int = 6

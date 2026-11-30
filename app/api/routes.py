@@ -18,6 +18,7 @@ from app.core.config import (
     get_supabase_server_key,
     get_supabase_url,
     get_system_proxy,
+    has_write_privilege_in_context,
     is_supabase_enabled,
 )
 from app.core.database import radar_db
@@ -58,18 +59,36 @@ ALLOWED_MEDIA_HOSTS = (
 
 VERCEL_VIDEO_CHUNK_BYTES = 3 * 1024 * 1024
 _media_client: Optional[httpx.AsyncClient] = None
+_media_loop: Optional[asyncio.AbstractEventLoop] = None
+_auth_client: Optional[httpx.AsyncClient] = None
+_auth_loop: Optional[asyncio.AbstractEventLoop] = None
 
 
 def _get_media_client() -> httpx.AsyncClient:
-    global _media_client
-    if _media_client is None or _media_client.is_closed:
+    global _media_client, _media_loop
+    loop = asyncio.get_running_loop()
+    if _media_client is None or _media_client.is_closed or _media_loop is not loop:
         _media_client = httpx.AsyncClient(
             proxy=get_system_proxy(),
             follow_redirects=True,
             timeout=httpx.Timeout(30.0, connect=10.0),
             limits=httpx.Limits(max_keepalive_connections=24, max_connections=48),
         )
+        _media_loop = loop
     return _media_client
+
+
+def _get_auth_client() -> httpx.AsyncClient:
+    global _auth_client, _auth_loop
+    loop = asyncio.get_running_loop()
+    if _auth_client is None or _auth_client.is_closed or _auth_loop is not loop:
+        _auth_client = httpx.AsyncClient(
+            proxy=get_system_proxy(),
+            timeout=httpx.Timeout(12.0, connect=6.0),
+            limits=httpx.Limits(max_keepalive_connections=8, max_connections=16),
+        )
+        _auth_loop = loop
+    return _auth_client
 
 
 _verified_admin_tokens: Dict[str, float] = {}
@@ -83,11 +102,10 @@ async def _verify_supabase_admin_token(tok: str) -> str:
     pub_key = get_supabase_publishable_key() or get_supabase_server_key()
     if not sb_url or not pub_key:
         return "unavailable"
-    async with httpx.AsyncClient(proxy=get_system_proxy(), timeout=10.0) as client:
-        resp = await client.get(
-            f"{sb_url}/auth/v1/user",
-            headers={"apikey": pub_key, "Authorization": f"Bearer {tok}"},
-        )
+    resp = await _get_auth_client().get(
+        f"{sb_url}/auth/v1/user",
+        headers={"apikey": pub_key, "Authorization": f"Bearer {tok}"},
+    )
     if resp.status_code != 200:
         _verified_admin_tokens.pop(tok, None)
         return "expired"
@@ -156,7 +174,7 @@ class ScanRequest(BaseModel):
     sources: List[str] = Field(
         default_factory=lambda: ["x", "huggingface", "github", "reddit", "hackernews"]
     )
-    max_judge: int = Field(default=24, ge=5, le=50)
+    max_judge: int = Field(default=26, ge=5, le=50)
     translate_model: Optional[str] = None
 
 
@@ -179,12 +197,11 @@ async def supabase_login(req: AuthLoginRequest) -> Dict[str, Any]:
     if raw_user != "xr110":
         raise HTTPException(status_code=401, detail="账号或密码错误 (Invalid username or password)")
     email = "xr110@viora.local.invalid"
-    async with httpx.AsyncClient(proxy=get_system_proxy(), timeout=15.0) as client:
-        resp = await client.post(
-            f"{sb_url}/auth/v1/token?grant_type=password",
-            headers={"apikey": pub_key, "Content-Type": "application/json"},
-            json={"email": email, "password": req.password},
-        )
+    resp = await _get_auth_client().post(
+        f"{sb_url}/auth/v1/token?grant_type=password",
+        headers={"apikey": pub_key, "Content-Type": "application/json"},
+        json={"email": email, "password": req.password},
+    )
     if resp.status_code != 200:
         raise HTTPException(status_code=401, detail="账号或密码错误 (Invalid username or password)")
 
@@ -199,7 +216,7 @@ async def supabase_login(req: AuthLoginRequest) -> Dict[str, Any]:
     # Prime settings & verified token cache immediately using the freshly issued token
     current_user_jwt.set(data["access_token"])
     _verified_admin_tokens[data["access_token"]] = time.time() + 300.0
-    supabase_store.sync_runtime_settings(force=True)
+    await asyncio.to_thread(supabase_store.sync_runtime_settings, True)
 
     return {
         "ok": True,
@@ -217,12 +234,11 @@ async def supabase_refresh(req: AuthRefreshRequest) -> Dict[str, Any]:
     if not sb_url or not pub_key or not req.refresh_token:
         raise HTTPException(status_code=401, detail="Refresh unavailable")
 
-    async with httpx.AsyncClient(proxy=get_system_proxy(), timeout=15.0) as client:
-        resp = await client.post(
-            f"{sb_url}/auth/v1/token?grant_type=refresh_token",
-            headers={"apikey": pub_key, "Content-Type": "application/json"},
-            json={"refresh_token": req.refresh_token},
-        )
+    resp = await _get_auth_client().post(
+        f"{sb_url}/auth/v1/token?grant_type=refresh_token",
+        headers={"apikey": pub_key, "Content-Type": "application/json"},
+        json={"refresh_token": req.refresh_token},
+    )
     if resp.status_code != 200:
         raise HTTPException(status_code=401, detail="Session expired")
     data = resp.json()
@@ -239,9 +255,9 @@ async def supabase_refresh(req: AuthRefreshRequest) -> Dict[str, Any]:
 
 
 @router.get("/status")
-async def get_status() -> Dict[str, Any]:
-    radar_db.ensure_init()
-    data = radar_db.query_items(page=1, page_size=1)
+async def get_status(hours: int = 24) -> Dict[str, Any]:
+    await asyncio.to_thread(radar_db.ensure_init)
+    data = await asyncio.to_thread(radar_db.query_items, page=1, page_size=1, hours=hours)
     return {
         "ok": True,
         "source_counts": data["source_counts"],
@@ -262,7 +278,8 @@ async def list_items(
     page: int = 1,
     page_size: int = 10,
 ) -> Dict[str, Any]:
-    return radar_db.query_items(
+    return await asyncio.to_thread(
+        radar_db.query_items,
         source=source,
         category=category,
         playability=playability,
@@ -308,22 +325,7 @@ def _digest_rank_score(item: Dict[str, Any]) -> float:
     return sig * 0.80
 
 
-@router.get("/digest")
-async def daily_digest(hours: int = 24, limit: int = 12) -> Dict[str, Any]:
-    """
-    Curates a cross-source, deduplicated 'Daily Must-Read Top 12' briefing from the past 24h
-    (widening to 48h automatically if fewer than `limit` items exist in 24h), grouped into
-    Headlines / Deep Insights / Builder Tools so you can absorb the day's best AI knowledge in 3 minutes.
-    """
-    safe_limit = max(6, min(20, int(limit or 12)))
-    used_hours = max(12, int(hours or 24))
-    data = radar_db.query_items(source="all", sort="combo", hours=used_hours, page=1, page_size=90)
-    pool = list(data.get("items") or [])
-    if len(pool) < safe_limit and used_hours < 48:
-        used_hours = 48
-        data = radar_db.query_items(source="all", sort="combo", hours=used_hours, page=1, page_size=90)
-        pool = list(data.get("items") or [])
-
+def _curate_digest_items(pool: List[Dict[str, Any]], safe_limit: int = 12) -> List[Dict[str, Any]]:
     scored = []
     for it in pool:
         if str(it.get("id") or "").startswith("hf:dataset:"):
@@ -368,7 +370,29 @@ async def daily_digest(hours: int = 24, limit: int = 12) -> Dict[str, Any]:
     selected.sort(key=lambda x: -x.get("digest_rank_score", 0))
     for idx, it in enumerate(selected, start=1):
         it["digest_rank"] = idx
+    return selected
 
+
+@router.get("/digest")
+async def daily_digest(hours: int = 24, limit: int = 12) -> Dict[str, Any]:
+    """
+    Curates a cross-source, deduplicated 'Daily Must-Read Top 12' briefing from the past 24h
+    (widening to 48h automatically if fewer than `limit` items exist in 24h).
+    """
+    safe_limit = max(6, min(20, int(limit or 12)))
+    used_hours = max(12, int(hours or 24))
+    data = await asyncio.to_thread(
+        radar_db.query_items, source="all", sort="combo", hours=used_hours, page=1, page_size=90
+    )
+    pool = list(data.get("items") or [])
+    if len(pool) < safe_limit and used_hours < 48:
+        used_hours = 48
+        data = await asyncio.to_thread(
+            radar_db.query_items, source="all", sort="combo", hours=used_hours, page=1, page_size=90
+        )
+        pool = list(data.get("items") or [])
+
+    selected = _curate_digest_items(pool, safe_limit)
     return {
         "ok": True,
         "items": selected,
@@ -383,6 +407,9 @@ async def daily_digest(hours: int = 24, limit: int = 12) -> Dict[str, Any]:
 
 @router.post("/scan")
 async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
+    if is_supabase_enabled() and not has_write_privilege_in_context():
+        raise HTTPException(status_code=401, detail="AUTH_REQUIRED: 请先登录管理员账号再执行扫描")
+
     t_start = time.time()
     timings: Dict[str, float] = {}
     _last = [t_start]
@@ -452,11 +479,12 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
                 rescued_links_count += len(rescued_map[it["id"]])
 
     _mark("x_reply_rescue")
-    inserted, new_ids = radar_db.upsert_raw_items(all_raw)
+    inserted, new_ids = await asyncio.to_thread(radar_db.upsert_raw_items, all_raw)
     new_id_set = set(new_ids)
     _mark("db_upsert")
 
-    to_judge = radar_db.get_unevaluated_top(
+    to_judge = await asyncio.to_thread(
+        radar_db.get_unevaluated_top,
         limit=req.max_judge,
         preferred_sources=list(enabled),
         priority_ids=new_ids,
@@ -467,7 +495,7 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
         judged_map = await jev_judge.evaluate_batch(to_judge, prepare=prepare)
     evidence_attached = sum(1 for it in to_judge if it.get("project_evidence"))
     _mark("evidence_and_jev")
-    radar_db.bulk_update_jev_evaluations(judged_map)
+    await asyncio.to_thread(radar_db.bulk_update_jev_evaluations, judged_map)
     _mark("db_save_scores")
 
     official = {iid: r for iid, r in judged_map.items() if r.source == OFFICIAL}
@@ -481,18 +509,36 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
 
     is_admin = await admin_task
     zh_distilled_count = 0
+    digest_view = await asyncio.to_thread(
+        radar_db.query_items, source="all", sort="combo", hours=24, page=1, page_size=90
+    )
     if is_admin and (time.time() - t0) < 44.0:
+        # 1) Ensure every untranslated item in 'Daily Must-Read Top 12' gets Chinese distillation first
+        digest_top = _curate_digest_items(list(digest_view.get("items") or []), 12)
+        untrans_digest = [it for it in digest_top if not (it.get("zh_translated") and it.get("zh_title"))]
+        seen_tr_ids = {it["id"] for it in untrans_digest if it.get("id")}
+
+        # 2) Fill remaining budget (up to 18 items) with high-value Jev >= 66 items
         fresh_high_ids = [
             iid
             for iid, r in official.items()
-            if r.category != "NOISE" and r.hype_prob < 72.0 and r.score >= 70.0
+            if r.category != "NOISE" and r.hype_prob < 72.0 and r.score >= 66.0
         ]
-        to_translate = radar_db.get_untranslated_approved(
-            limit=16,
+        extra_high = await asyncio.to_thread(
+            radar_db.get_untranslated_approved,
+            limit=18,
             preferred_sources=list(enabled),
-            min_jev_score=70.0,
+            min_jev_score=66.0,
             priority_ids=fresh_high_ids,
         )
+        to_translate = list(untrans_digest)
+        for it in extra_high:
+            if len(to_translate) >= 18:
+                break
+            if it.get("id") and it["id"] not in seen_tr_ids:
+                seen_tr_ids.add(it["id"])
+                to_translate.append(it)
+
         if to_translate:
             ev_by_id = {it["id"]: it["project_evidence"] for it in to_judge if it.get("project_evidence")}
             need_ev = []
@@ -508,12 +554,10 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
                 model_override=req.translate_model or "deepseek/deepseek-v4-flash",
             )
             if zh_map:
-                radar_db.bulk_update_translations(zh_map)
+                await asyncio.to_thread(radar_db.bulk_update_translations, zh_map)
                 zh_distilled_count = len(zh_map)
 
     _mark("translate")
-    latest_view = radar_db.query_items(page=1, page_size=1)
-    _mark("db_counts")
     elapsed = round(time.time() - t_start, 1)
     print(f"[scan] total={elapsed}s fetched={len(all_raw)} judged={len(judged_map)} timings={timings}", flush=True)
     return {
@@ -523,6 +567,7 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
         "fetched_by_source": fetched_by_source,
         "total_fetched": len(all_raw),
         "new_inserted": inserted,
+        "new_ids": new_ids[:120],
         "rescued_comment_links": rescued_links_count,
         "jev_judged": len(official),
         "jev_heuristic": len(judged_map) - len(official),
@@ -532,24 +577,26 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
         "noise_filtered": noise_filtered,
         "zh_distilled": zh_distilled_count,
         "admin_auto_translated": bool(is_admin),
-        "source_counts": latest_view["source_counts"],
+        "source_counts": digest_view.get("source_counts", {}),
     }
 
 
 @router.post("/star")
 async def toggle_star_item(req: StarRequest) -> Dict[str, Any]:
-    new_state = radar_db.toggle_star(req.id)
+    if is_supabase_enabled() and not has_write_privilege_in_context():
+        raise HTTPException(status_code=401, detail="AUTH_REQUIRED: 请先登录管理员账号再收藏")
+    new_state = await asyncio.to_thread(radar_db.toggle_star, req.id)
     return {"ok": new_state is not None, "id": req.id, "starred": new_state}
 
 
 @router.post("/translate", dependencies=[Depends(_require_translate_auth)])
 async def manual_translate_items(req: TranslateRequest) -> Dict[str, Any]:
     if is_supabase_enabled():
-        supabase_store.sync_runtime_settings(force=False)
+        await asyncio.to_thread(supabase_store.sync_runtime_settings, False)
     clean_ids = [str(x).strip() for x in (req.ids or []) if str(x).strip()][:24]
     if not clean_ids:
         return {"ok": True, "translated": 0, "results": {}}
-    items = radar_db.get_items_by_ids(clean_ids)
+    items = await asyncio.to_thread(radar_db.get_items_by_ids, clean_ids)
     if not items:
         return {"ok": True, "translated": 0, "results": {}}
 
@@ -558,7 +605,7 @@ async def manual_translate_items(req: TranslateRequest) -> Dict[str, Any]:
         items, model_override="deepseek/deepseek-v4-flash"
     )
     if zh_map:
-        radar_db.bulk_update_translations(zh_map)
+        await asyncio.to_thread(radar_db.bulk_update_translations, zh_map)
     results: Dict[str, Any] = {
         item_id: {"zh_title": zt, "zh_highlights": zhl}
         for item_id, (zt, zhl) in zh_map.items()

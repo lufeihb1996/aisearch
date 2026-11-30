@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,12 +19,18 @@ if not IS_VERCEL:
 
 app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION)
 
+_extra_origins = [o.strip() for o in (settings.CORS_ALLOW_ORIGINS or "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        f"http://127.0.0.1:{settings.PORT}",
+        f"http://localhost:{settings.PORT}",
+        *_extra_origins,
+    ],
+    allow_origin_regex=r"^https://[A-Za-z0-9-]+\.vercel\.app$",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Admin-Password"],
 )
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -33,7 +40,7 @@ app.include_router(api_router)
 
 @app.on_event("startup")
 async def on_startup() -> None:
-    radar_db.ensure_init()
+    await asyncio.to_thread(radar_db.ensure_init)
 
 
 @app.get("/")

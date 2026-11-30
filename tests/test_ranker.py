@@ -1,9 +1,8 @@
 import unittest
 
-from app.api.routes import _digest_rank_score, _digest_section_for
+from app.api.routes import _curate_digest_items, _digest_rank_score, _digest_section_for
 from app.services.external_ingestors import parse_github_trending_html
 from app.services.ranker_service import compute_signal_score, is_chinese_post
-from app.services.x_ingestor import XIngestor
 
 
 class ChinesePostTests(unittest.TestCase):
@@ -79,12 +78,11 @@ class KnowledgeAndIngestorTests(unittest.TestCase):
         self.assertGreaterEqual(compute_signal_score(hn_essay), 68.0)
         self.assertGreaterEqual(compute_signal_score(hf_paper), 64.0)
 
-    def test_vip_queries_split_cleanly_and_digest_sections_classify(self):
-        qs = XIngestor()._build_vip_queries()
-        self.assertGreaterEqual(len(qs), 2)
-        self.assertTrue(all("from:" in q and badge == "X 源头大神" for q, badge in qs))
-
+    def test_digest_curation_excludes_datasets_and_caps_per_platform(self):
         paper_item = {
+            "id": "hf:paper:2611.00001",
+            "canonical_key": "url:https://huggingface.co/papers/2611.00001",
+            "source": "huggingface",
             "jev_evaluated": 1,
             "jev_score": 82.0,
             "jev_hype_prob": 10.0,
@@ -93,8 +91,23 @@ class KnowledgeAndIngestorTests(unittest.TestCase):
             "signal_score": 70.0,
             "source_badge": "HF 每日论文",
         }
+        dataset_item = {
+            "id": "hf:dataset:org/fineweb",
+            "canonical_key": "url:https://huggingface.co/datasets/org/fineweb",
+            "source": "huggingface",
+            "jev_evaluated": 1,
+            "jev_score": 88.0,
+            "jev_hype_prob": 5.0,
+            "jev_category": "MODEL_WEIGHTS",
+            "jev_playability": "READY_NOW",
+            "signal_score": 80.0,
+            "source_badge": "HuggingFace 飙升",
+        }
         self.assertEqual(_digest_section_for(paper_item), "INSIGHT")
         self.assertGreater(_digest_rank_score(paper_item), 75.0)
+        curated = _curate_digest_items([paper_item, dataset_item], safe_limit=6)
+        self.assertEqual([x["id"] for x in curated], ["hf:paper:2611.00001"])
+        self.assertEqual(curated[0]["digest_rank"], 1)
 
 
 if __name__ == "__main__":

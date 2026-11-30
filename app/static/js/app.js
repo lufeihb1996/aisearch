@@ -4,7 +4,7 @@ const I18N = {
     brandSub: "5 源无词捕获 · 书签收藏比提纯 · 评论区一楼穿透 · TypeSafe Jev 终审",
     sourcesLabel: "数据源 (勾谁看谁 & 扫谁)：",
     btnSelectAll: "全选",
-    srcX: "𝕏 推荐/大神 & 全网高热",
+    srcX: "𝕏 为你推荐 & 关注",
     srcHf: "🤗 HF 论文 & 飙升榜",
     srcGh: "📦 GitHub 日榜/月榜",
     srcRd: "👽 Reddit 高赞热帖",
@@ -27,6 +27,12 @@ const I18N = {
     searchPlaceholder: "搜项目名、模型、ComfyUI、GGUF、TTS、Agent...",
     chkReady: "🟢 只看立即可玩/已开源",
     chkVideo: "🎬 只看带演示视频",
+    chkUnread: "👁 只看未读",
+    freshPill: "🆕 新上榜",
+    readOn: "已读",
+    readOff: "✓",
+    readTitle: "切换已读/未读（点开链接或展开原文也会自动标为已读）",
+    noUnreadEmpty: "当前页没有未读条目 — 取消勾选「👁 只看未读」或翻到下一页查看更多。",
     time24h: "时间：24小时内",
     time3d: "时间：近 3 天",
     time7d: "时间：近 7 天",
@@ -106,7 +112,7 @@ const I18N = {
     brandSub: "5-Source Zero-Keyword Discovery · Bookmark Ratio Signal · 1st-Reply Link Rescue · TypeSafe Jev Judge",
     sourcesLabel: "Sources (Filter & Scan):",
     btnSelectAll: "Select All",
-    srcX: "𝕏 Feeds · VIPs & Viral",
+    srcX: "𝕏 For You & Following",
     srcHf: "🤗 HF Papers & Trending",
     srcGh: "📦 GitHub Daily/Monthly",
     srcRd: "👽 Reddit Top Vetted",
@@ -129,6 +135,12 @@ const I18N = {
     searchPlaceholder: "Search repos, models, ComfyUI, GGUF, TTS, Agent...",
     chkReady: "🟢 Ready / Open-Source Only",
     chkVideo: "🎬 With Demo Video",
+    chkUnread: "👁 Unread Only",
+    freshPill: "🆕 NEW",
+    readOn: "Read",
+    readOff: "✓",
+    readTitle: "Toggle read/unread (clicking links or expanding raw text marks read automatically)",
+    noUnreadEmpty: "No unread items on this page — uncheck '👁 Unread Only' or try the next page.",
     time24h: "Time: Last 24h",
     time3d: "Time: Last 3 Days",
     time7d: "Time: Last 7 Days",
@@ -224,6 +236,60 @@ const SOURCE_BADGE_EN = {
   "HN 深度热议": "HN Frontpage",
 };
 
+const READ_STORAGE_KEY = "ai_radar_read_ids";
+const MAX_STORED_READ_IDS = 800;
+
+function _loadReadIds() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(READ_STORAGE_KEY) || "[]");
+    return Array.isArray(arr) ? new Set(arr.filter((x) => typeof x === "string" && x)) : new Set();
+  } catch (_) {
+    return new Set();
+  }
+}
+
+const _readIdSet = _loadReadIds();
+
+function _persistReadIds() {
+  try {
+    const arr = Array.from(_readIdSet);
+    const trimmed = arr.length > MAX_STORED_READ_IDS ? arr.slice(arr.length - MAX_STORED_READ_IDS) : arr;
+    localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch (_) {}
+}
+
+function isItemRead(id) {
+  return !!id && _readIdSet.has(id);
+}
+
+function setItemReadState(id, shouldBeRead) {
+  if (!id) return;
+  if (shouldBeRead) {
+    _readIdSet.delete(id);
+    _readIdSet.add(id);
+    state.lastScanNewIds.delete(id);
+  } else {
+    _readIdSet.delete(id);
+  }
+  _persistReadIds();
+}
+
+function syncCardReadDom(cardEl, id) {
+  if (!cardEl || !id) return;
+  const dict = t();
+  const read = isItemRead(id);
+  cardEl.classList.toggle("is-read", read);
+  if (read) {
+    cardEl.classList.remove("is-fresh");
+    cardEl.querySelector(".fresh-pill")?.remove();
+  }
+  const btn = cardEl.querySelector("[data-read-id]");
+  if (btn) {
+    btn.classList.toggle("is-read", read);
+    btn.textContent = read ? dict.readOn : dict.readOff;
+  }
+}
+
 const state = {
   uiLang: localStorage.getItem("ai_radar_ui_lang") === "en" ? "en" : "zh",
   starredOnly: false,
@@ -232,17 +298,31 @@ const state = {
   category: "all",
   readyOnly: false,
   videoOnly: false,
+  unreadOnly: false,
   q: "",
   sort: "combo",
   hours: 24,
   page: 1,
   pageSize: 10,
+  effectivePageSize: 10,
   total: 0,
   totalPages: 1,
   currentItems: [],
+  lastScanNewIds: new Set(),
   // Per-card language override: stores card IDs explicitly toggled away from default
   cardModeOverrides: {},
 };
+
+function isFreshItem(it) {
+  if (!it || !it.id || isItemRead(it.id)) return false;
+  if (state.lastScanNewIds.has(it.id)) return true;
+  const disc = Number(it.discovered_at) || 0;
+  return disc > 0 && Math.floor(Date.now() / 1000) - disc <= 2700;
+}
+
+function getVisibleItems() {
+  return state.unreadOnly ? state.currentItems.filter((x) => !isItemRead(x.id)) : state.currentItems;
+}
 
 function t() {
   return I18N[state.uiLang] || I18N.zh;
@@ -354,7 +434,7 @@ async function buildApiHeaders() {
   const h = { "Content-Type": "application/json" };
   const tok = await getValidAccessToken();
   if (tok) h["Authorization"] = `Bearer ${tok}`;
-  const pwd = localStorage.getItem("ai_radar_admin_pwd") || "";
+  const pwd = sessionStorage.getItem("ai_radar_admin_pwd") || "";
   if (pwd) h["X-Admin-Password"] = pwd;
   return h;
 }
@@ -396,7 +476,7 @@ async function apiPost(url, bodyObj, timeoutMs = 65000) {
       if (!entered || !entered.trim()) {
         throw new Error(state.uiLang === "en" ? "Password required (401)" : "未输入口令，操作已取消");
       }
-      localStorage.setItem("ai_radar_admin_pwd", entered.trim());
+      sessionStorage.setItem("ai_radar_admin_pwd", entered.trim());
     }
     res = await _fetchOnce();
   }
@@ -410,7 +490,7 @@ async function apiPost(url, bodyObj, timeoutMs = 65000) {
 async function loadStatus() {
   try {
     const headers = await buildApiHeaders();
-    const res = await fetch("/api/status", { headers });
+    const res = await fetch(`/api/status?hours=${encodeURIComponent(state.hours)}`, { headers });
     const d = await res.json();
     renderAuthButton();
     updateCounts(d.source_counts);
@@ -423,12 +503,13 @@ function updateTranslatePageButton() {
   const btn = document.getElementById("btn-translate-page");
   if (!btn) return;
   const dict = t();
-  if (!state.currentItems.length) {
+  const visible = getVisibleItems();
+  if (!visible.length) {
     btn.disabled = true;
     btn.textContent = dict.btnTrPageEmpty;
     return;
   }
-  const untranslated = state.currentItems.filter((x) => !(x.zh_translated && x.zh_title));
+  const untranslated = visible.filter((x) => !(x.zh_translated && x.zh_title));
   if (untranslated.length === 0) {
     btn.disabled = true;
     btn.textContent = dict.btnTrPageAllDone;
@@ -486,44 +567,68 @@ function renderPagination(total, page, totalPages, pageSize) {
 function renderCardsFromState() {
   const grid = document.getElementById("cards-grid");
   const dict = t();
+  const visible = getVisibleItems();
+  const pageSizeUsed = state.effectivePageSize || state.pageSize;
+
   if (state.digestMode) {
     document.getElementById("result-counter").textContent =
-      state.total > 0 ? dict.digestCounterFmt(state.total, state.digestWindowHours || 24) : dict.zeroItems;
+      visible.length > 0 ? dict.digestCounterFmt(visible.length, state.digestWindowHours || 24) : dict.zeroItems;
   } else {
     document.getElementById("result-counter").textContent =
       state.total > 0 ? dict.counterFmt(state.total, state.page, state.totalPages) : dict.zeroItems;
   }
 
-  if (!state.currentItems.length) {
+  if (!visible.length) {
     const checked = getCheckedSources();
-    const msg = !state.starredOnly && !state.digestMode && checked.length === 0 ? dict.noSourceEmpty : dict.noItemsEmpty;
+    let msg = dict.noItemsEmpty;
+    if (!state.starredOnly && !state.digestMode && checked.length === 0) {
+      msg = dict.noSourceEmpty;
+    } else if (state.unreadOnly && state.currentItems.length > 0) {
+      msg = dict.noUnreadEmpty;
+    }
     grid.innerHTML = `<div class="empty-state">${esc(msg)}</div>`;
-    renderPagination(0, 1, 1, state.pageSize);
+    renderPagination(state.digestMode ? 0 : state.total, state.page, state.totalPages, pageSizeUsed);
     updateTranslatePageButton();
     return;
   }
 
-  grid.innerHTML = state.currentItems.map(renderCard).join("");
-  renderPagination(state.digestMode ? 0 : state.total, state.page, state.totalPages, state.pageSize);
+  grid.innerHTML = visible.map(renderCard).join("");
+  renderPagination(state.digestMode ? 0 : state.total, state.page, state.totalPages, pageSizeUsed);
   updateTranslatePageButton();
 }
 
+let _loadAbortCtrl = null;
+let _loadSeq = 0;
+
 async function loadItems() {
+  if (_loadAbortCtrl) {
+    _loadAbortCtrl.abort();
+    _loadAbortCtrl = null;
+  }
+  const seq = ++_loadSeq;
   const grid = document.getElementById("cards-grid");
   const checked = getCheckedSources();
 
   if (state.digestMode) {
+    const ctrl = new AbortController();
+    _loadAbortCtrl = ctrl;
     try {
-      const res = await fetch(`/api/digest?hours=${encodeURIComponent(state.hours || 24)}&limit=12`);
+      const res = await fetch(`/api/digest?hours=${encodeURIComponent(state.hours || 24)}&limit=12`, {
+        signal: ctrl.signal,
+      });
       const data = await res.json();
+      if (seq !== _loadSeq) return;
       updateCounts(data.source_counts);
       state.currentItems = data.items || [];
       state.total = data.total ?? state.currentItems.length;
       state.page = 1;
       state.totalPages = 1;
+      state.effectivePageSize = 12;
       state.digestWindowHours = data.window_hours || 24;
       renderCardsFromState();
     } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (seq !== _loadSeq) return;
       state.currentItems = [];
       state.total = 0;
       grid.innerHTML = `<div class="empty-state">Error: ${esc(err.message)}</div>`;
@@ -537,10 +642,12 @@ async function loadItems() {
     state.currentItems = [];
     state.total = 0;
     state.totalPages = 1;
+    state.effectivePageSize = state.pageSize;
     renderCardsFromState();
     return;
   }
 
+  const pageSizeReq = state.unreadOnly ? 30 : state.pageSize;
   const params = new URLSearchParams();
   if (state.starredOnly) {
     params.set("starred", "true");
@@ -555,18 +662,24 @@ async function loadItems() {
   params.set("sort", state.sort);
   params.set("hours", String(state.hours));
   params.set("page", String(state.page));
-  params.set("page_size", String(state.pageSize));
+  params.set("page_size", String(pageSizeReq));
 
+  const ctrl = new AbortController();
+  _loadAbortCtrl = ctrl;
   try {
-    const res = await fetch(`/api/items?${params.toString()}`);
+    const res = await fetch(`/api/items?${params.toString()}`, { signal: ctrl.signal });
     const data = await res.json();
+    if (seq !== _loadSeq) return;
     updateCounts(data.source_counts);
     state.currentItems = data.items || [];
     state.total = data.total ?? state.currentItems.length;
     state.page = data.page || 1;
     state.totalPages = data.total_pages || 1;
+    state.effectivePageSize = data.page_size || pageSizeReq;
     renderCardsFromState();
   } catch (err) {
+    if (err && err.name === "AbortError") return;
+    if (seq !== _loadSeq) return;
     state.currentItems = [];
     state.total = 0;
     grid.innerHTML = `<div class="empty-state">Error: ${esc(err.message)}</div>`;
@@ -809,9 +922,15 @@ function renderCard(it) {
     )}</button>`;
   }
 
+  const read = isItemRead(it.id);
+  const fresh = isFreshItem(it);
+  const cardCls = `radar-card${read ? " is-read" : ""}${fresh ? " is-fresh" : ""}`;
+  const freshHtml = fresh ? `<span class="fresh-pill">${esc(dict.freshPill)}</span>` : "";
+
   return `
-    <article class="radar-card">
+    <article class="${cardCls}" data-card-id="${esc(it.id)}">
       <div class="card-top">
+        ${freshHtml}
         ${digestPill}
         <span class="${scoreCls}">${esc(scoreLabel)}</span>
         ${risingHtml}
@@ -820,6 +939,9 @@ function renderCard(it) {
         ${badges}
         <span class="card-actions">
           ${trActionBtn}
+          <button class="read-btn ${read ? "is-read" : ""}" data-read-id="${esc(it.id)}" type="button" title="${esc(
+            dict.readTitle
+          )}">${esc(read ? dict.readOn : dict.readOff)}</button>
           <button class="star-btn ${it.starred ? "starred" : ""}" data-star-id="${esc(it.id)}" type="button">
             ${esc(it.starred ? dict.starOn : dict.starOff)}
           </button>
@@ -846,7 +968,7 @@ function renderCard(it) {
   `;
 }
 
-async function translateItemsByIds(ids, triggerBtn) {
+async function translateItemsByIds(ids, triggerBtn, opts = {}) {
   if (!ids || !ids.length) return;
   const dict = t();
   const log = document.getElementById("scan-log");
@@ -855,10 +977,12 @@ async function translateItemsByIds(ids, triggerBtn) {
     triggerBtn.disabled = true;
     triggerBtn.textContent = dict.btnTranslating;
   }
-  log.textContent =
-    state.uiLang === "en"
-      ? `Translating ${ids.length} item(s) into Chinese via DeepSeek...`
-      : `正在调用 DeepSeek 翻译提炼 ${ids.length} 条项目...`;
+  if (!opts.silent) {
+    log.textContent =
+      state.uiLang === "en"
+        ? `Translating ${ids.length} item(s) into Chinese via DeepSeek...`
+        : `正在调用 DeepSeek 翻译提炼 ${ids.length} 条项目...`;
+  }
 
   try {
     const d = await apiPost("/api/translate", { ids });
@@ -873,12 +997,16 @@ async function translateItemsByIds(ids, triggerBtn) {
       }
     }
     renderCardsFromState();
-    log.textContent =
-      state.uiLang === "en"
-        ? `✅ Translated ${d.translated || 0} item(s) into Chinese and saved to database`
-        : `✅ 已手动完成 ${d.translated || 0} 条中文提炼并永久入库（可点卡片右上角「原」随时对照原文）`;
+    if (!opts.silent) {
+      log.textContent =
+        state.uiLang === "en"
+          ? `✅ Translated ${d.translated || 0} item(s) into Chinese and saved to database`
+          : `✅ 已完成 ${d.translated || 0} 条中文提炼并永久入库（可点卡片右上角「原」随时对照原文）`;
+    }
   } catch (e) {
-    log.textContent = state.uiLang === "en" ? `❌ Translation error: ${e.message}` : `❌ 翻译失败: ${e.message}`;
+    if (!opts.silent) {
+      log.textContent = state.uiLang === "en" ? `❌ Translation error: ${e.message}` : `❌ 翻译失败: ${e.message}`;
+    }
     if (triggerBtn) {
       triggerBtn.disabled = false;
       triggerBtn.textContent = oldLabel;
@@ -886,148 +1014,15 @@ async function translateItemsByIds(ids, triggerBtn) {
   }
 }
 
-let _batchTranslating = false;
-
-async function translateTopPages(maxPages, triggerBtn, opts = {}) {
-  if (_batchTranslating) return;
-  const dict = t();
-  const log = document.getElementById("scan-log");
-  const checked = getCheckedSources();
-  if (!state.starredOnly && checked.length === 0) {
-    if (!opts.silentIfDone) {
-      log.textContent = state.uiLang === "en" ? "Select at least 1 source first." : "请先勾选至少 1 个数据源。";
-    }
-    return;
-  }
-
-  _batchTranslating = true;
-  const oldLabel = triggerBtn ? triggerBtn.textContent : "";
-  if (triggerBtn) {
-    triggerBtn.disabled = true;
-    triggerBtn.textContent = dict.btnTranslating;
-  }
-
-  try {
-    const params = new URLSearchParams();
-    if (state.starredOnly) {
-      params.set("starred", "true");
-      params.set("source", "all");
-    } else {
-      params.set("source", checked.length === 5 ? "all" : checked.join(","));
-    }
-    params.set("category", state.category);
-    if (state.readyOnly) params.set("playability", "READY_NOW");
-    if (state.videoOnly) params.set("has_video", "true");
-    if (state.q) params.set("q", state.q);
-    params.set("sort", state.sort);
-    params.set("hours", String(state.hours));
-    params.set("page", "1");
-    params.set("page_size", String(maxPages * (state.pageSize || 10)));
-
-    const res = await fetch(`/api/items?${params.toString()}`);
-    const data = await res.json();
-    const allItems = data.items || [];
-    const untransIds = allItems
-      .filter((x) => !(x.zh_translated && x.zh_title))
-      .map((x) => x.id);
-
-    if (!untransIds.length) {
-      if (!opts.silentIfDone) {
-        log.textContent =
-          state.uiLang === "en"
-            ? `✓ All items in Top ${maxPages} pages are already translated!`
-            : `✓ 当前排序前 ${maxPages} 页已全部翻译完成！`;
-      }
-      return;
-    }
-
-    const batchSize = 20;
-    const chunks = [];
-    for (let i = 0; i < untransIds.length; i += batchSize) {
-      chunks.push(untransIds.slice(i, i + batchSize));
-    }
-
-    let doneCount = 0;
-    let totalTranslated = 0;
-    let failedBatches = 0;
-    let authFatalErr = null;
-    let nextIdx = 0;
-    const totalBatches = chunks.length;
-
-    const updateProgressUI = () => {
-      const progressText =
-        state.uiLang === "en"
-          ? `⏳ Top ${maxPages}p (${doneCount}/${untransIds.length})...`
-          : `⏳ 极速翻译 (${doneCount}/${untransIds.length})...`;
-      if (triggerBtn) triggerBtn.textContent = progressText;
-      log.textContent =
-        state.uiLang === "en"
-          ? `Fast-translating Top ${maxPages} pages (2x parallel): ${doneCount}/${untransIds.length} items (${totalBatches} batches)...`
-          : `正在极速并发翻译前 ${maxPages} 页：已完成 ${doneCount}/${untransIds.length} 条（共 ${totalBatches} 批，双路并行）...`;
-    };
-    updateProgressUI();
-
-    const worker = async () => {
-      while (nextIdx < chunks.length && !authFatalErr) {
-        const idx = nextIdx++;
-        const chunk = chunks[idx];
-        let d;
-        try {
-          d = await apiPost("/api/translate", { ids: chunk }, 45000);
-        } catch (batchErr) {
-          const msg = String(batchErr?.message || "");
-          if (msg.includes("未登录") || msg.includes("口令") || msg.includes("Sign-in") || msg.includes("401") || msg.includes("403")) {
-            authFatalErr = batchErr;
-            return;
-          }
-          failedBatches += 1;
-          doneCount += chunk.length;
-          updateProgressUI();
-          continue;
-        }
-
-        const map = d.results || {};
-        totalTranslated += d.translated || 0;
-        doneCount += chunk.length;
-        updateProgressUI();
-
-        let currentPageChanged = false;
-        for (const it of state.currentItems) {
-          if (map[it.id]) {
-            it.zh_title = map[it.id].zh_title;
-            it.zh_highlights = map[it.id].zh_highlights;
-            it.zh_translated = 1;
-            state.cardModeOverrides[it.id] = "zh";
-            currentPageChanged = true;
-          }
-        }
-        if (currentPageChanged) {
-          renderCardsFromState();
-        }
-      }
-    };
-
-    const concurrency = Math.min(2, chunks.length);
-    await Promise.all(Array.from({ length: concurrency }, () => worker()));
-    if (authFatalErr) throw authFatalErr;
-
-    const failNoteZh = failedBatches > 0 ? `（有 ${failedBatches} 批超时跳过，下次扫描自动补齐）` : "";
-    const failNoteEn = failedBatches > 0 ? ` (${failedBatches} batch(es) skipped on timeout)` : "";
-    log.textContent =
-      state.uiLang === "en"
-        ? `✅ Finished translating ${totalTranslated} item(s) across Top ${maxPages} pages!${failNoteEn}`
-        : `✅ 前 ${maxPages} 页批量翻译完成，本次共入库 ${totalTranslated} 条中文提炼！${failNoteZh}`;
-  } catch (e) {
-    log.textContent =
-      state.uiLang === "en"
-        ? `❌ Batch translation stopped: ${e.message}`
-        : `❌ 批量翻译中断: ${e.message}`;
-  } finally {
-    _batchTranslating = false;
-    if (triggerBtn) {
-      triggerBtn.disabled = false;
-      triggerBtn.textContent = oldLabel || dict.btnTrTop10;
-    }
+async function ensureHighValueTranslated() {
+  // Backend /api/scan already distills 'Daily Must-Read Top 12' + Jev >= 66 items.
+  // Only top up any remaining untranslated high-value items on the active view (never 100 low-score items).
+  const missing = state.currentItems
+    .filter((x) => !(x.zh_translated && x.zh_title) && (state.digestMode || (x.jev_evaluated && Number(x.jev_score) >= 66)))
+    .map((x) => x.id)
+    .slice(0, 12);
+  if (missing.length > 0) {
+    await translateItemsByIds(missing, null, { silent: true });
   }
 }
 
@@ -1048,32 +1043,32 @@ async function triggerScan() {
   log.textContent =
     state.uiLang === "en"
       ? hasAdmin
-        ? `Fetching ${checkedSources.length} source(s), running TypeSafe Jev & auto-distilling ≥70 items by track...`
+        ? `Fetching ${checkedSources.length} source(s), scoring fairly by channel & distilling Top 12 + ≥66 items...`
         : `Fetching ${checkedSources.length} source(s), rescuing hidden links & running official TypeSafe Jev...`
       : hasAdmin
-        ? `正在并发拉取 ${checkedSources.length} 个源头、调用 Jev 打分，并按赛道差异化提炼 ≥70 分中文干货...`
+        ? `正在并发拉取 ${checkedSources.length} 个源头、各栏目均衡送审 Jev，并自动精炼「今日必读」与 ≥66 分干货...`
         : `正在并发拉取 ${checkedSources.length} 个源头、穿透评论区隐藏链接并调用官方 Jev 打分（未登录仅抓取不自动翻译）...`;
 
   try {
     const d = await apiPost("/api/scan", { sources: checkedSources, max_judge: maxJudge });
+    state.lastScanNewIds = new Set(Array.isArray(d.new_ids) ? d.new_ids : []);
     const newJ = d.jev_judged_new ?? 0;
     const oldJ = d.jev_judged_backlog ?? 0;
     const zhCnt = d.zh_distilled ?? 0;
     const zhSuffixEn = zhCnt > 0 ? ` · ZH distilled ${zhCnt}` : "";
-    const zhSuffixZh = zhCnt > 0 ? ` · 按赛道中文提炼 ${zhCnt} 条` : "";
+    const zhSuffixZh = zhCnt > 0 ? ` · 精炼中文 ${zhCnt} 条` : "";
     const heur = d.jev_heuristic ?? 0;
     const heurEn = heur > 0 ? ` · ${heur} fell back to keyword guess (will retry)` : "";
     const heurZh = heur > 0 ? ` · ${heur} 条 Jev 调用失败暂用关键词估分（下次自动重评）` : "";
     log.textContent =
       state.uiLang === "en"
         ? `✅ Scan complete (${d.elapsed_sec}s): Fetched ${d.total_fetched} · New ${d.new_inserted} · Rescued links ${d.rescued_comment_links} · Jev judged ${d.jev_judged} (${newJ} new + ${oldJ} backlog, filtered ${d.noise_filtered} noise)${heurEn}${zhSuffixEn}`
-        : `✅ 扫描完成 (${d.elapsed_sec}s)：抓回 ${d.total_fetched} 条 · 新增入库 ${d.new_inserted} 条 · 抠出隐藏链接 ${d.rescued_comment_links} 个 · Jev 精判 ${d.jev_judged} 条 (优先评新帖 ${newJ} 条 + 补评旧帖 ${oldJ} 条，剔除水贴 ${d.noise_filtered} 条)${heurZh}${zhSuffixZh}`;
+        : `✅ 扫描完成 (${d.elapsed_sec}s)：抓回 ${d.total_fetched} 条 · 新增入库 ${d.new_inserted} 条 · 抠出隐藏链接 ${d.rescued_comment_links} 个 · Jev 精判 ${d.jev_judged} 条 (新帖 ${newJ} + 补评 ${oldJ}，剔除水贴 ${d.noise_filtered} 条)${heurZh}${zhSuffixZh}`;
     updateCounts(d.source_counts);
     state.page = 1;
     await loadItems();
-    // Auto-continue translating remaining untranslated items across Top 10 pages in small Vercel-safe batches
     if (hasAdmin || d.admin_auto_translated) {
-      translateTopPages(10, null, { silentIfDone: true });
+      await ensureHighValueTranslated();
     }
   } catch (e) {
     log.textContent = state.uiLang === "en" ? `❌ Scan failed: ${e.message}` : `❌ 扫描出错: ${e.message}`;
@@ -1084,6 +1079,9 @@ async function triggerScan() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  try {
+    localStorage.removeItem("ai_radar_admin_pwd");
+  } catch (_) {}
   applyStaticI18n();
   const starToggleBtn = document.getElementById("btn-starred-toggle");
   const digestToggleBtn = document.getElementById("btn-digest-toggle");
@@ -1157,7 +1155,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-scan").addEventListener("click", triggerScan);
 
   document.getElementById("btn-translate-page").addEventListener("click", (e) => {
-    const ids = state.currentItems
+    const ids = getVisibleItems()
       .filter((x) => !(x.zh_translated && x.zh_title))
       .map((x) => x.id);
     translateItemsByIds(ids, e.currentTarget);
@@ -1187,6 +1185,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("chk-video-only").addEventListener("change", (e) => {
     state.videoOnly = e.target.checked;
+    state.page = 1;
+    loadItems();
+  });
+
+  document.getElementById("chk-unread-only")?.addEventListener("change", (e) => {
+    state.unreadOnly = e.target.checked;
     state.page = 1;
     loadItems();
   });
@@ -1234,8 +1238,59 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelector(".filter-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  // Card actions: single-card manual translate, raw/zh toggle, star
-  document.getElementById("cards-grid").addEventListener("click", async (e) => {
+  // Card actions: single-card manual translate, raw/zh toggle, read state, outbound links, star
+  const cardsGrid = document.getElementById("cards-grid");
+  cardsGrid.addEventListener(
+    "play",
+    (e) => {
+      const cardEl = e.target.closest?.("[data-card-id]");
+      const cid = cardEl?.dataset.cardId;
+      if (cid && !isItemRead(cid)) {
+        setItemReadState(cid, true);
+        syncCardReadDom(cardEl, cid);
+      }
+    },
+    true
+  );
+  cardsGrid.addEventListener(
+    "toggle",
+    (e) => {
+      if (e.target.matches?.("details.raw-details") && e.target.open) {
+        const cardEl = e.target.closest("[data-card-id]");
+        const cid = cardEl?.dataset.cardId;
+        if (cid && !isItemRead(cid)) {
+          setItemReadState(cid, true);
+          syncCardReadDom(cardEl, cid);
+        }
+      }
+    },
+    true
+  );
+  cardsGrid.addEventListener("click", async (e) => {
+    const outLink = e.target.closest("a.link-btn");
+    if (outLink) {
+      const cardEl = outLink.closest("[data-card-id]");
+      const cid = cardEl?.dataset.cardId;
+      if (cid && !isItemRead(cid)) {
+        setItemReadState(cid, true);
+        syncCardReadDom(cardEl, cid);
+      }
+      return;
+    }
+
+    const readBtn = e.target.closest("[data-read-id]");
+    if (readBtn) {
+      const cid = readBtn.dataset.readId;
+      const nextRead = !isItemRead(cid);
+      setItemReadState(cid, nextRead);
+      if (state.unreadOnly && nextRead) {
+        renderCardsFromState();
+      } else {
+        syncCardReadDom(readBtn.closest("[data-card-id]"), cid);
+      }
+      return;
+    }
+
     const trBtn = e.target.closest("[data-tr-id]");
     if (trBtn) {
       await translateItemsByIds([trBtn.dataset.trId], trBtn);
@@ -1264,7 +1319,8 @@ document.addEventListener("DOMContentLoaded", () => {
         loadStatus();
       }
     } catch (err) {
-      console.error(err);
+      const log = document.getElementById("scan-log");
+      if (log) log.textContent = `❌ ${err.message}`;
     }
   });
 
@@ -1336,6 +1392,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Enter") submitAuth();
   });
 
-  loadStatus();
+  renderAuthButton();
   loadItems();
 });

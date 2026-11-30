@@ -35,6 +35,28 @@ def _num_or_default(value: Any, default: float) -> float:
 
 
 class JevJudgeService:
+    def __init__(self) -> None:
+        self._or_client: Optional[httpx.AsyncClient] = None
+        self._or_proxy: Optional[str] = None
+        self._or_loop: Optional[asyncio.AbstractEventLoop] = None
+
+    def _get_openrouter_client(self, proxy: Optional[str]) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        if (
+            self._or_client is None
+            or self._or_client.is_closed
+            or self._or_proxy != proxy
+            or self._or_loop is not loop
+        ):
+            self._or_client = httpx.AsyncClient(
+                proxy=proxy,
+                timeout=httpx.Timeout(22.0, connect=8.0),
+                limits=httpx.Limits(max_keepalive_connections=12, max_connections=24),
+            )
+            self._or_proxy = proxy
+            self._or_loop = loop
+        return self._or_client
+
     def is_jev_configured(self) -> bool:
         return bool(get_typesafe_api_key() or get_openrouter_api_key())
 
@@ -274,8 +296,8 @@ class JevJudgeService:
                     except Exception as e:
                         logger.warning(f"OpenRouter Chinese digest warning: {e}")
 
-            async with httpx.AsyncClient(proxy=proxy, timeout=22.0) as client:
-                await asyncio.gather(*[_translate_chunk(client, c) for c in chunks])
+            client = self._get_openrouter_client(proxy)
+            await asyncio.gather(*[_translate_chunk(client, c) for c in chunks])
 
         # Only return items actually translated (or already Chinese) so failed API calls retry next scan instead of locking English!
         for it in items:

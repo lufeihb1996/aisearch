@@ -43,6 +43,33 @@ class StorePayloadTests(unittest.TestCase):
         self.assertEqual(body["p_sort"], "rising")
         self.assertEqual(body["p_min_signal"], store_mod.settings.JEV_MIN_SIGNAL)
 
+    def test_subchannel_round_robin_prevents_hf_models_starving_papers_and_spaces(self):
+        # 20 high-download HF models (signal 78) + 3 HF Daily Papers (signal 61) + 2 HF Spaces (signal 59) + 2 GH Monthly
+        pool = [
+            {"id": f"hf:model:m{i}", "source": "huggingface", "source_badge": "HuggingFace 飙升", "signal_score": 78.0, "created_at_ts": 100}
+            for i in range(20)
+        ] + [
+            {"id": f"hf:paper:p{i}", "source": "huggingface", "source_badge": "HF 每日论文", "signal_score": 61.0, "created_at_ts": 100}
+            for i in range(3)
+        ] + [
+            {"id": f"hf:space:s{i}", "source": "huggingface", "source_badge": "HF Space 试玩榜", "signal_score": 59.0, "created_at_ts": 100}
+            for i in range(2)
+        ] + [
+            {"id": f"gh:org/mo{i}", "source": "github", "source_badge": "GitHub 月度霸榜", "signal_score": 66.0, "created_at_ts": 100}
+            for i in range(2)
+        ] + [
+            {"id": "hf:dataset:org/ds1", "source": "huggingface", "source_badge": "HuggingFace 飙升", "signal_score": 90.0, "created_at_ts": 100}
+        ]
+        self.client.post.return_value.json.return_value = pool
+        picked = self.store.get_unevaluated_top(limit=8)
+        picked_ids = {x["id"] for x in picked}
+        picked_badges = {x["source_badge"] for x in picked}
+        self.assertEqual(len(picked), 8)
+        self.assertNotIn("hf:dataset:org/ds1", picked_ids)
+        self.assertIn("HF 每日论文", picked_badges)
+        self.assertIn("HF Space 试玩榜", picked_badges)
+        self.assertIn("GitHub 月度霸榜", picked_badges)
+
 
 if __name__ == "__main__":
     unittest.main()
