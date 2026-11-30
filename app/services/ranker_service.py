@@ -36,7 +36,7 @@ REDDIT_LOW_SIGNAL_HELP_RE = re.compile(
 )
 
 REDDIT_NOISE_FLAIR_RE = re.compile(
-    r"\b(shitpost\w*|meme\w*|humor|funny|fluff|joke|satire|rant|complaint)\b",
+    r"\b(shitpost\w*|meme\w*|humor|funny|fluff|joke|satire|rant|complaint|politics|society|economics)\b",
     re.IGNORECASE,
 )
 

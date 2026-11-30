@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
-from app.core.config import get_system_proxy
+from app.core.config import get_system_proxy, settings
 from app.services.ranker_service import (
     AI_HINT_RE,
     REDDIT_LOW_SIGNAL_HELP_RE,
@@ -429,28 +429,30 @@ class ExternalIngestors:
 
     async def fetch_reddit_communities(self) -> List[Dict[str, Any]]:
         """
-        Curated 5-channel Reddit discovery (capped at <=20 total items per scan so quality stays ultra-tight):
+        Curated Reddit discovery (capped at <=18 total items per scan by default):
         - r/LocalLLaMA (max 6): open-weights LLMs, quantization & local GPU benchmarks
-        - r/singularity (max 4, >=120 upvotes, memes blocked): major frontier closed-source AI breakthroughs
+        - r/singularity (max 4, >=120 upvotes, memes/politics blocked): major frontier AI breakthroughs
         - r/StableDiffusion (max 4): open-source video/image/audio generation
-        - r/MachineLearning (max 3, reviewer drama blocked): research papers [R] & engineering projects [P]
         - r/comfyui (max 3): ComfyUI workflows & custom nodes
+        - r/MachineLearning (off by default via settings.REDDIT_INCLUDE_ML; max 3 when enabled)
         """
         items = await self._fetch_reddit_via_arctic_shift(max_total=20)
         if items:
             return items
-        return await self._fetch_reddit_via_rss(max_total=20)
+        return await self._fetch_reddit_via_rss(max_total=18)
 
     async def _fetch_reddit_via_arctic_shift(self, max_total: int = 20) -> List[Dict[str, Any]]:
         proxy = get_system_proxy()
         # (subreddit, per_sub_cap, min_upvotes_without_repo)
-        sub_configs: Tuple[Tuple[str, int, int], ...] = (
+        base_configs: List[Tuple[str, int, int]] = [
             ("LocalLLaMA", 6, 18),
             ("singularity", 4, 120),
             ("StableDiffusion", 4, 18),
-            ("MachineLearning", 3, 15),
             ("comfyui", 3, 12),
-        )
+        ]
+        if settings.REDDIT_INCLUDE_ML:
+            base_configs.append(("MachineLearning", 3, 15))
+        sub_configs = tuple(base_configs)
         per_sub_buckets: Dict[str, List[Dict[str, Any]]] = {s: [] for s, _, _ in sub_configs}
         min_upv_map: Dict[str, int] = {s: min_u for s, _, min_u in sub_configs}
         seen_ids: set[str] = set()
@@ -492,6 +494,8 @@ class ExternalIngestors:
 
                     flair = str(post.get("link_flair_text") or "").strip()
                     if flair and REDDIT_NOISE_FLAIR_RE.search(flair):
+                        continue
+                    if sub == "singularity" and not AI_HINT_RE.search(f"{title} {selftext[:300]}"):
                         continue
                     if sub == "MachineLearning" and REDDIT_ML_META_GOSSIP_RE.search(f"{title} {selftext[:200]}"):
                         continue
@@ -586,10 +590,11 @@ class ExternalIngestors:
         selected.sort(key=lambda x: (x.get("signal_score", 0), x.get("created_at_ts", 0)), reverse=True)
         return selected[:max_total]
 
-    async def _fetch_reddit_via_rss(self, max_total: int = 20) -> List[Dict[str, Any]]:
+    async def _fetch_reddit_via_rss(self, max_total: int = 18) -> List[Dict[str, Any]]:
         proxy = get_system_proxy()
         items: List[Dict[str, Any]] = []
-        url = "https://www.reddit.com/r/LocalLLaMA+StableDiffusion+comfyui+MachineLearning+singularity/top/.rss?t=day&limit=20"
+        subs_str = "LocalLLaMA+StableDiffusion+comfyui+singularity" + ("+MachineLearning" if settings.REDDIT_INCLUDE_ML else "")
+        url = f"https://www.reddit.com/r/{subs_str}/top/.rss?t=day&limit=20"
         try:
             async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=5.5) as client:
                 resp = await client.get(

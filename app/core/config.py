@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     # Do not collect Chinese-language posts from X (timelines).
     X_EXCLUDE_CHINESE: bool = True
 
+    # Keep academic r/MachineLearning off by default (user prefers practical tools & major AI news).
+    REDDIT_INCLUDE_ML: bool = False
+
     # Optional comma-separated extra allowed cross-origin domains (same-origin UI needs none).
     CORS_ALLOW_ORIGINS: str = ""
 
