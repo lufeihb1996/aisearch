@@ -89,7 +89,7 @@ class JevJudgeService:
                     "DEEP_INSIGHT": "High-value AI research paper, technical blog/essay, engineering postmortem, architecture/benchmark analysis, or actionable workflow/prompting lesson.",
                     "IMAGE_VIDEO_AUDIO": "Image/video/music/TTS/voice-clone/avatar/3D generation model, LoRA, or ComfyUI workflow/node.",
                     "LOCAL_HACK": "Low-VRAM optimization, GGUF quantization, uncensored local run, free GPU/Colab/ModelScope trick, or inference speedup.",
-                    "WILD_PROJECT": "Creative standalone project, weekend hack, dashboard, or vertical app built USING AI/LLMs/APIs.",
+                    "WILD_PROJECT": "Creative standalone project, weekend hack, dashboard, vertical AI app, or high-signal open-source GitHub utility/networking/system tool (e.g. Tailscale tools, compilers, CLI apps).",
                     "AGENT_TOOL": "Developer tool, AI browser, computer-use agent, coding assistant, skill, CLI, SDK, or MCP tool.",
                     "NOISE": "Generic opinion, engagement bait, politics, pure crypto price talk, low-effort question, or vague hype without real substance.",
                 },

@@ -9,6 +9,7 @@ import httpx
 
 from app.core.config import get_system_proxy, settings
 from app.services.ranker_service import (
+    AI_HINT_RE,
     classify_project_link,
     compute_signal_score,
     derive_canonical_key,
@@ -314,6 +315,8 @@ class XIngestor:
                 .get("text")
             )
             q_text = re.sub(r"https?://t\.co/[A-Za-z0-9]+", "", (q_note or quoted["legacy"].get("full_text") or "")).strip()
+            if settings.X_EXCLUDE_CHINESE and not clean_text and is_chinese_post(q_text, quoted["legacy"].get("lang")):
+                return None
             if q_text:
                 clean_text = f"{clean_text}\n\n[引用原帖]: {q_text}".strip()
             q_links, q_vid, q_img = cls._extract_media_and_urls(quoted)
@@ -325,7 +328,8 @@ class XIngestor:
             video_url = video_url or q_vid
             image_url = image_url or q_img
 
-        if is_obvious_spam_or_offtopic(clean_text, source):
+        has_github_link = any(lk.get("kind") == "github" for lk in links)
+        if is_obvious_spam_or_offtopic(clean_text, source, has_github_link=has_github_link):
             return None
 
         likes = int(legacy.get("favorite_count", 0) or 0)
@@ -454,8 +458,14 @@ class XIngestor:
                         batch, cursor = self._extract_entries_from_instructions(instructions, "x_home", badge)
                         for b in batch:
                             m = b["metrics"]
-                            if m["likes"] >= 8 or m["bookmarks"] >= 3 or b["project_links"] or b["video_url"]:
-                                collected[b["id"]] = b
+                            has_ai = bool(AI_HINT_RE.search(b.get("raw_text", "")))
+                            if has_ai:
+                                if m["likes"] >= 8 or m["bookmarks"] >= 3 or b["project_links"] or b["video_url"]:
+                                    collected[b["id"]] = b
+                            else:
+                                # Non-AI GitHub utility tool pass-through: require solid traction (>=50 likes or >=20 bookmarks)
+                                if m["likes"] >= 50 or m["bookmarks"] >= 20:
+                                    collected[b["id"]] = b
                         if not cursor:
                             break
                     except Exception as e:
