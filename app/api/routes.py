@@ -20,6 +20,7 @@ from app.core.config import (
     get_system_proxy,
     has_write_privilege_in_context,
     is_supabase_enabled,
+    settings,
 )
 from app.core.database import radar_db
 from app.core.supabase_store import supabase_store
@@ -531,7 +532,10 @@ def _digest_rank_score(item: Dict[str, Any]) -> float:
 def _curate_digest_items(pool: List[Dict[str, Any]], safe_limit: int = 12) -> List[Dict[str, Any]]:
     scored = []
     for it in pool:
-        if str(it.get("id") or "").startswith("hf:dataset:"):
+        iid = str(it.get("id") or "")
+        if iid.startswith("hf:dataset:"):
+            continue
+        if not settings.HF_INCLUDE_PAPERS and iid.startswith("hf:paper:"):
             continue
         rk = _digest_rank_score(it)
         if rk > 0:

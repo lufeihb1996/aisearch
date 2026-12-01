@@ -180,6 +180,8 @@ class SupabaseRadarStore:
             iid = str(r.get("id") or "")
             if not iid or iid.startswith("hf:dataset:"):
                 continue
+            if not settings.HF_INCLUDE_PAPERS and iid.startswith("hf:paper:"):
+                continue
             badge = (r.get("source_badge") or r.get("source") or "other").strip()
             buckets.setdefault(badge, []).append(r)
 
@@ -198,6 +200,8 @@ class SupabaseRadarStore:
         # Higher-knowledge / primary discovery channels get 2 seats per wave; supplementary get 1.
         high_quota_badges = {
             "HF 每日论文",
+            "HuggingFace 飙升",
+            "HF Space 试玩榜",
             "HN 深度热议",
             "HN 极客手搓",
             "GitHub 今日飙升",
@@ -576,7 +580,8 @@ class SupabaseRadarStore:
             "limit": "950",
         }
         if cutoff > 0:
-            params["created_at_ts"] = f"gte.{cutoff}"
+            # Keep active GitHub Daily Trending & HF Trending Models/Spaces visible in 24h while still on the board.
+            params["or"] = f"(created_at_ts.gte.{cutoff},and(source.in.(github,huggingface),growth_updated_at.gte.{cutoff}))"
         if starred_only:
             params["starred"] = "eq.1"
         elif not include_noise:
@@ -592,6 +597,13 @@ class SupabaseRadarStore:
 
         # 1. Base visibility filter + per-source counts across the active time window
         window_visible: List[Dict[str, Any]] = []
+        active_daily_trending_badges = {
+            "GitHub 今日飙升",
+            "GitHub 新锐黑马",
+            "GitHub 暴涨新库",
+            "HuggingFace 飙升",
+            "HF Space 试玩榜",
+        }
         src_counts: Dict[str, int] = {
             "x": 0,
             "huggingface": 0,
@@ -605,6 +617,16 @@ class SupabaseRadarStore:
             iid = str(r.get("id") or "")
             if iid.startswith("hf:dataset:"):
                 continue
+            if not settings.HF_INCLUDE_PAPERS and iid.startswith("hf:paper:"):
+                continue
+            if cutoff > 0 and int(r.get("created_at_ts") or 0) < cutoff:
+                is_active_trending = (
+                    r.get("source") in ("github", "huggingface")
+                    and int(r.get("growth_updated_at") or 0) >= cutoff
+                    and (int(hours) > 24 or r.get("source_badge") in active_daily_trending_badges)
+                )
+                if not is_active_trending:
+                    continue
             if not include_noise and not starred_only:
                 if r.get("jev_category") == "NOISE":
                     continue

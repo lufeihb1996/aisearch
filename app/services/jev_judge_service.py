@@ -235,8 +235,18 @@ class JevJudgeService:
 
     @staticmethod
     def _contains_mostly_chinese(text: str) -> bool:
-        cjk = len(re.findall(r"[\u4e00-\u9fff]", text))
-        return cjk >= 10
+        """
+        True only for genuine Chinese-authored titles/text — rejects Japanese (contains kana)
+        and English items whose raw_text only carries our own Chinese metadata headers.
+        """
+        cleaned = (text or "").strip()
+        if not cleaned or re.search(r"[\u3040-\u30ff]", cleaned):
+            return False
+        non_ws = re.sub(r"\s+", "", cleaned)
+        if not non_ws:
+            return False
+        cjk = len(re.findall(r"[\u4e00-\u9fff]", non_ws))
+        return cjk >= 6 and (cjk / len(non_ws)) >= 0.30
 
     async def translate_and_distill_batch(
         self,
@@ -340,10 +350,10 @@ class JevJudgeService:
             else:
                 await asyncio.gather(*chunk_tasks)
 
-        # Only return items actually translated (or already Chinese) so failed API calls retry next scan instead of locking English!
+        # Only auto-accept items whose own title is genuinely Chinese (never English/Japanese with metadata boilerplate).
         for it in items:
-            if it["id"] not in out and self._contains_mostly_chinese(it.get("raw_text", "")):
-                raw_t = (it.get("raw_title") or "").strip()
+            raw_t = (it.get("raw_title") or "").strip()
+            if it["id"] not in out and self._contains_mostly_chinese(raw_t):
                 raw_lines = [ln.strip() for ln in (it.get("raw_text") or "").splitlines() if ln.strip()]
                 bullets = raw_lines[1:4] if len(raw_lines) > 1 else raw_lines[:2]
                 out[it["id"]] = (raw_t[:90], [b[:90] for b in bullets])

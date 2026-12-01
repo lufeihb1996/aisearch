@@ -5,7 +5,7 @@ const I18N = {
     sourcesLabel: "来源",
     btnSelectAll: "全选",
     srcX: "𝕏 推荐·关注",
-    srcHf: "HF 论文·飙升",
+    srcHf: "HF 模型·试玩",
     srcGh: "GitHub 飙升",
     srcRd: "Reddit 热帖",
     srcHn: "HN 热议",

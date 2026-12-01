@@ -119,6 +119,11 @@ class JevBatchSourceTests(unittest.TestCase):
         self.assertEqual(res["gh:a/fast"].source, OFFICIAL)
         self.assertNotIn("gh:a/slow", res)
 
+    def test_chinese_detection_ignores_english_and_japanese_titles(self):
+        self.assertFalse(JevJudgeService._contains_mostly_chinese("AAAWorld: How Far Are We From Generating AAA Games?"))
+        self.assertFalse(JevJudgeService._contains_mostly_chinese("我がTTSの旅、いよいよ最終の地を迎えそうです。。。"))
+        self.assertTrue(JevJudgeService._contains_mostly_chinese("百度开源 Unlimited-SVG：任意图转可编辑矢量图"))
+
 
 if __name__ == "__main__":
     unittest.main()

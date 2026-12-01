@@ -79,25 +79,29 @@ def parse_github_trending_html(page_html: str) -> List[Dict[str, Any]]:
 class ExternalIngestors:
     async def fetch_huggingface_trending(self, limit: int = 26) -> List[Dict[str, Any]]:
         """
-        Combines:
-        1) HuggingFace Daily Papers (`api/daily_papers`, community-upvoted breakthrough papers + code links)
-        2) Curated HuggingFace Trending Spaces & Models (capped so bare model names never flood the feed)
+        Fetches playable/downloadable HuggingFace Trending Spaces & Models (excluding datasets).
+        Academic HF Daily Papers (`api/daily_papers`) are disabled by default via `settings.HF_INCLUDE_PAPERS`.
         """
         proxy = get_system_proxy()
         now = int(time.time())
         papers_out: List[Dict[str, Any]] = []
         repos_out: List[Dict[str, Any]] = []
+        include_papers = bool(settings.HF_INCLUDE_PAPERS)
 
         try:
             async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=8.5) as client:
-                r_papers, r_trend = await asyncio.gather(
-                    client.get("https://huggingface.co/api/daily_papers?limit=35", headers={"user-agent": UA}),
-                    client.get("https://huggingface.co/api/trending?limit=20", headers={"user-agent": UA}),
-                    return_exceptions=True,
-                )
+                if include_papers:
+                    r_papers, r_trend = await asyncio.gather(
+                        client.get("https://huggingface.co/api/daily_papers?limit=35", headers={"user-agent": UA}),
+                        client.get("https://huggingface.co/api/trending?limit=24", headers={"user-agent": UA}),
+                        return_exceptions=True,
+                    )
+                else:
+                    r_papers = None
+                    r_trend = await client.get("https://huggingface.co/api/trending?limit=35", headers={"user-agent": UA})
 
-                # 1. Daily Papers (top community-voted papers with abstracts & optional GitHub/project links)
-                if not isinstance(r_papers, Exception) and r_papers.status_code == 200:
+                # 1. Daily Papers (optional; off by default)
+                if include_papers and r_papers is not None and not isinstance(r_papers, Exception) and r_papers.status_code == 200:
                     raw_papers = r_papers.json()
                     if isinstance(raw_papers, list):
                         for entry in raw_papers:

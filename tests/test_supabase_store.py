@@ -143,9 +143,83 @@ class StorePayloadTests(unittest.TestCase):
         picked_badges = {x["source_badge"] for x in picked}
         self.assertEqual(len(picked), 8)
         self.assertNotIn("hf:dataset:org/ds1", picked_ids)
-        self.assertIn("HF 每日论文", picked_badges)
+        # Academic HF Daily Papers are off by default (HF_INCLUDE_PAPERS=False)
+        self.assertNotIn("HF 每日论文", picked_badges)
         self.assertIn("HF Space 试玩榜", picked_badges)
         self.assertIn("GitHub 月度霸榜", picked_badges)
+
+    def test_active_trending_github_and_hf_stay_in_24h_while_hf_papers_hidden(self):
+        now = int(time.time())
+        rows = [
+            {
+                "id": "gh:org/hot-repo",
+                "source": "github",
+                "source_badge": "GitHub 今日飙升",
+                "jev_evaluated": 1,
+                "jev_score": 72.0,
+                "jev_hype_prob": 12.0,
+                "jev_category": "AGENT_TOOL",
+                "jev_playability": "READY_NOW",
+                "signal_score": 76.0,
+                "created_at_ts": now - 30 * 3600,
+                "discovered_at": now - 30 * 3600,
+                "growth_updated_at": now - 300,
+                "metrics": {"stars": 4000, "stars_today": 750},
+            },
+            {
+                "id": "gh:org/monthly-only",
+                "source": "github",
+                "source_badge": "GitHub 月度霸榜",
+                "jev_evaluated": 1,
+                "jev_score": 75.0,
+                "jev_hype_prob": 10.0,
+                "jev_category": "AGENT_TOOL",
+                "jev_playability": "READY_NOW",
+                "signal_score": 72.0,
+                "created_at_ts": now - 36 * 3600,
+                "discovered_at": now - 30 * 3600,
+                "growth_updated_at": now - 300,
+                "metrics": {"stars": 9000},
+            },
+            {
+                "id": "hf:paper:2611.99999",
+                "source": "huggingface",
+                "source_badge": "HF 每日论文",
+                "jev_evaluated": 1,
+                "jev_score": 82.0,
+                "jev_hype_prob": 5.0,
+                "jev_category": "DEEP_INSIGHT",
+                "jev_playability": "DEMO_PAPER",
+                "signal_score": 68.0,
+                "created_at_ts": now - 300,
+                "discovered_at": now - 300,
+                "metrics": {"paper_upvotes": 40},
+            },
+            {
+                "id": "x:stale_tweet",
+                "source": "x_home",
+                "source_badge": "X 为你推荐",
+                "jev_evaluated": 1,
+                "jev_score": 80.0,
+                "jev_hype_prob": 10.0,
+                "jev_category": "WILD_PROJECT",
+                "jev_playability": "READY_NOW",
+                "signal_score": 78.0,
+                "created_at_ts": now - 30 * 3600,
+                "discovered_at": now - 30 * 3600,
+                "growth_updated_at": now - 300,
+                "metrics": {"likes": 500},
+            },
+        ]
+        self.client.get.return_value.json.return_value = rows
+        out_24 = self.store.query_items(sort="combo", hours=24, page=1, page_size=10)
+        self.assertEqual([x["id"] for x in out_24["items"]], ["gh:org/hot-repo"])
+        self.assertEqual(out_24["source_counts"]["github"], 1)
+        self.assertEqual(out_24["source_counts"]["huggingface"], 0)
+
+        out_72 = self.store.query_items(sort="combo", hours=72, page=1, page_size=10)
+        self.assertIn("gh:org/monthly-only", [x["id"] for x in out_72["items"]])
+        self.assertNotIn("hf:paper:2611.99999", [x["id"] for x in out_72["items"]])
 
     def test_high_jev_breakthrough_survives_high_hype_while_clickbait_is_hidden(self):
         now = int(time.time())

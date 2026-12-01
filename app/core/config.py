@@ -66,8 +66,9 @@ class Settings(BaseSettings):
     # Do not collect Chinese-language posts from X (timelines).
     X_EXCLUDE_CHINESE: bool = True
 
-    # Keep academic r/MachineLearning off by default (user prefers practical tools & major AI news).
+    # Keep academic r/MachineLearning and HF Daily Papers off by default (user prefers playable models/tools).
     REDDIT_INCLUDE_ML: bool = False
+    HF_INCLUDE_PAPERS: bool = False
 
     # Optional comma-separated extra allowed cross-origin domains (same-origin UI needs none).
     CORS_ALLOW_ORIGINS: str = ""
