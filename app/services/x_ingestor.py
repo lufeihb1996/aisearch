@@ -329,7 +329,9 @@ class XIngestor:
             image_url = image_url or q_img
 
         has_github_link = any(lk.get("kind") == "github" for lk in links)
-        if is_obvious_spam_or_offtopic(clean_text, source, has_github_link=has_github_link):
+        if is_obvious_spam_or_offtopic(
+            clean_text, source, has_github_link=has_github_link, author=f"{author_name} {handle}"
+        ):
             return None
 
         likes = int(legacy.get("favorite_count", 0) or 0)
@@ -458,7 +460,9 @@ class XIngestor:
                         batch, cursor = self._extract_entries_from_instructions(instructions, "x_home", badge)
                         for b in batch:
                             m = b["metrics"]
-                            has_ai = bool(AI_HINT_RE.search(b.get("raw_text", "")))
+                            has_ai = bool(
+                                AI_HINT_RE.search(f"{b.get('author', '')} {b.get('author_handle', '')} {b.get('raw_text', '')}")
+                            )
                             if has_ai:
                                 if m["likes"] >= 8 or m["bookmarks"] >= 3 or b["project_links"] or b["video_url"]:
                                     collected[b["id"]] = b

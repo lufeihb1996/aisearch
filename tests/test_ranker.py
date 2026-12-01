@@ -29,6 +29,13 @@ class ChinesePostTests(unittest.TestCase):
     def test_x_allows_chatgpt_japanese_ai_and_github_utility_tools(self):
         self.assertFalse(is_obvious_spam_or_offtopic("CapCut plugin in ChatGPT for making great videos", "x_home"))
         self.assertFalse(is_obvious_spam_or_offtopic("新しい動画生成ツールを試してみました", "x_home"))
+        self.assertFalse(
+            is_obvious_spam_or_offtopic(
+                "Layers is now live in ElevenCreative. Edit image details without regenerating.",
+                "x_home",
+                author="ElevenCreative ElevenCreative",
+            )
+        )
         # Non-AI GitHub utility tool (like tailscale/tailcat): blocked without repo link, allowed with GitHub link
         self.assertTrue(is_obvious_spam_or_offtopic("Tailscale tailcat connects two machines directly via WireGuard", "x_home", has_github_link=False))
         self.assertFalse(is_obvious_spam_or_offtopic("Tailscale tailcat connects two machines directly via WireGuard", "x_home", has_github_link=True))

@@ -19,8 +19,10 @@ SPAM_RE = re.compile("|".join(SPAM_PATTERNS), re.IGNORECASE)
 PURE_CRYPTO_TICKER_RE = re.compile(r"\$(BTC|ETH|SOL|DOGE|XRP|PEPE|SHIB|BNB)\b", re.IGNORECASE)
 AI_HINT_RE = re.compile(
     r"\b(ai|llm|llms|vlm|gpt|chatgpt|claude|anthropic|openai|deepmind|gemini|grok|qwen|deepseek|gemma|llama|mistral|"
-    r"minimax|moss|flux|wan|hunyuan|sora|kling|veo|midjourney|runway|diffusion|dit|lora|comfyui|gguf|vram|gpu|cuda|openvino|mlx|ollama|"
+    r"minimax|moss|flux|wan|hunyuan|sora|kling|veo|midjourney|runway|diffusion|dit|lora|comfyui|comfyorg|gguf|vram|gpu|cuda|openvino|mlx|ollama|"
     r"vllm|sglang|llamacpp|llama\.cpp|unsloth|tensorrt|huggingface|hf|open[\s-]?(source|weights)|"
+    r"elevenlabs|elevencreative|dreamina|seedance|seedream|seedaudio|seedtts|suno|udio|heygen|luma|pika|hailuo|krea|ideogram|recraft|"
+    r"lovable|manus|replit|devin|regenerat\w*|inpaint\w*|outpaint\w*|upscal\w*|lip[\s-]?sync|"
     r"model|models|agent|agents|agentic|mcp|skill|skills|rag|eval|evals|finetun\w*|post[\s-]?training|"
     r"rlhf|grpo|sft|quantiz\w*|inference|multimodal|reasoning|transformer|flash[\s-]?attention|"
     r"tts|voice[\s-]?(clon\w*|ai|agent|synth\w*)|asr|avatar|3d[\s-]?(gen\w*|gaussian|mesh)|splatting|arxiv|benchmark|uncensored|colab|modelscope|"
@@ -125,16 +127,19 @@ def is_chinese_post(text: str, lang: Optional[str] = None) -> bool:
     return han >= 6 and visible > 0 and han / visible >= 0.2
 
 
-def is_obvious_spam_or_offtopic(text: str, source: str, has_github_link: bool = False) -> bool:
+def is_obvious_spam_or_offtopic(
+    text: str, source: str, has_github_link: bool = False, author: str = ""
+) -> bool:
     if not text or len(text.strip()) < 12:
         return True
     if SPAM_RE.search(text):
         return True
     if source == "x_home":
-        if PURE_CRYPTO_TICKER_RE.search(text) and not AI_HINT_RE.search(text):
+        probe = f"{author} {text}" if author else text
+        if PURE_CRYPTO_TICKER_RE.search(text) and not AI_HINT_RE.search(probe):
             return True
         # Allow high-signal open-source GitHub utility tools (e.g. Tailscale/CLI tools) even without AI keywords
-        if not AI_HINT_RE.search(text) and not has_github_link:
+        if not AI_HINT_RE.search(probe) and not has_github_link:
             return True
     return False
 
