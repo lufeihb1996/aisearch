@@ -230,7 +230,7 @@ const SOURCE_BADGE_EN = {
 
 const state = {
   uiLang: localStorage.getItem("ai_radar_ui_lang") === "en" ? "en" : "zh",
-  digestMode: false,
+  digestMode: true,
   digestWindowHours: 24,
   category: "all",
   readyOnly: false,
@@ -1115,13 +1115,13 @@ document.addEventListener("DOMContentLoaded", () => {
     translateItemsByIds(ids, e.currentTarget);
   });
 
-  // Category chips (with '🏆 今日必读 Top 12' as Tab #1)
+  // Category chips (with '🏆 今日必读 Top 12' as default Tab #1)
   document.getElementById("category-chips").addEventListener("click", (e) => {
     const btn = e.target.closest(".chip");
     if (!btn) return;
     btn.scrollIntoView?.({ behavior: "smooth", inline: "center", block: "nearest" });
     if (btn.dataset.cat === "DIGEST") {
-      state.digestMode = !state.digestMode;
+      state.digestMode = true;
     } else {
       state.digestMode = false;
       state.category = btn.dataset.cat;
@@ -1139,6 +1139,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("sort-select").addEventListener("change", (e) => {
     state.sort = e.target.value;
+    if (state.digestMode && state.sort !== "combo") {
+      state.digestMode = false;
+      syncActiveCategoryChip();
+    }
     state.page = 1;
     loadItems();
   });
@@ -1149,6 +1153,10 @@ document.addEventListener("DOMContentLoaded", () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       state.q = e.target.value.trim();
+      if (state.q && state.digestMode) {
+        state.digestMode = false;
+        syncActiveCategoryChip();
+      }
       state.page = 1;
       loadItems();
     }, 240);
@@ -1157,6 +1165,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Enter") {
       clearTimeout(searchTimer);
       state.q = e.target.value.trim();
+      if (state.q && state.digestMode) {
+        state.digestMode = false;
+        syncActiveCategoryChip();
+      }
       state.page = 1;
       loadItems();
       e.target.blur();

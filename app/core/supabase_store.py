@@ -452,33 +452,94 @@ class SupabaseRadarStore:
         return new_val
 
     @staticmethod
-    def _feed_hot_score(r: Dict[str, Any]) -> float:
-        """Pure quality + community heat score (no time decay, unaffected by read state)."""
+    def _breakout_bonus(r: Dict[str, Any]) -> float:
+        """
+        Extra boost (0..+8.5) for genuine breakout viral hits across all 5 platforms,
+        damped if Jev flags hype/clickbait.
+        """
+        m = r.get("metrics") if isinstance(r.get("metrics"), dict) else {}
+        src = str(r.get("source") or "")
+        bonus = 0.0
+
+        if src in ("x", "x_home", "x_search"):
+            views = int(m.get("views") or 0)
+            bm = int(m.get("bookmarks") or 0)
+            likes = int(m.get("likes") or 0)
+            if views >= 500_000 or bm >= 1000:
+                bonus = 8.5
+            elif views >= 200_000 or bm >= 350 or likes >= 2000:
+                bonus = 6.0
+            elif views >= 80_000 or bm >= 150:
+                bonus = 3.0
+        elif src == "github":
+            st_today = int(m.get("stars_today") or 0)
+            stars = int(m.get("stars") or 0)
+            if st_today >= 500 or stars >= 10_000:
+                bonus = 8.0
+            elif st_today >= 200 or stars >= 3000:
+                bonus = 5.5
+            elif st_today >= 80 or stars >= 1000:
+                bonus = 3.0
+        elif src == "huggingface":
+            upv = int(m.get("paper_upvotes") or 0)
+            likes = int(m.get("likes") or 0)
+            dl = int(m.get("downloads") or 0)
+            if upv >= 50 or likes >= 500 or dl >= 200_000:
+                bonus = 7.5
+            elif upv >= 25 or likes >= 200 or dl >= 50_000:
+                bonus = 5.0
+            elif upv >= 12 or likes >= 80:
+                bonus = 2.5
+        elif src == "reddit":
+            sc = int(m.get("score") or m.get("likes") or 0)
+            if sc >= 400:
+                bonus = 7.5
+            elif sc >= 180:
+                bonus = 5.0
+            elif sc >= 80:
+                bonus = 2.5
+        elif src == "hackernews":
+            pts = int(m.get("points") or 0)
+            if pts >= 250:
+                bonus = 7.5
+            elif pts >= 130:
+                bonus = 5.0
+            elif pts >= 70:
+                bonus = 2.5
+
+        if r.get("jev_evaluated") and float(r.get("jev_hype_prob") or 0.0) >= 55.0:
+            bonus *= 0.3
+        return bonus
+
+    @classmethod
+    def _feed_hot_score(cls, r: Dict[str, Any]) -> float:
+        """Pure quality + breakout heat score: Jev 50% + Community Signal 50% + breakout boost."""
         sig = float(r.get("signal_score") or 0.0)
+        brk = cls._breakout_bonus(r)
         if r.get("jev_evaluated"):
             j = float(r.get("jev_score") or 0.0)
             hype = float(r.get("jev_hype_prob") or 0.0)
             play = r.get("jev_playability") or ""
-            play_adj = 6.0 if play == "READY_NOW" else (-10.0 if play == "WAITLIST_HYPE" else 0.0)
-            base = j * 0.58 + sig * 0.42 + play_adj - max(0.0, (hype - 45.0) * 0.35)
+            play_adj = 5.0 if play == "READY_NOW" else (-10.0 if play == "WAITLIST_HYPE" else 0.0)
+            base = j * 0.50 + sig * 0.50 + play_adj + brk - max(0.0, (hype - 45.0) * 0.35)
             if j < 55.0:
                 base -= 10.0
             return base
-        return sig * 0.90
+        return sig * 0.88 + brk * 0.6
 
     @classmethod
     def _feed_combo_score(cls, r: Dict[str, Any], now_ts: int) -> float:
         """
-        Unread-first recommendation score = pure quality/heat + fresh-scan boost - gentle old-post decay.
+        Unread-first recommendation score = 50/50 Jev+breakout heat + gentle freshness (+6 max / -8 max).
         """
         base = cls._feed_hot_score(r)
         disc_at = int(r.get("discovered_at") or now_ts)
         disc_age_h = max(0.0, (now_ts - disc_at) / 3600.0)
-        fresh_boost = max(0.0, (4.0 - disc_age_h) * 2.8)
+        fresh_boost = max(0.0, (4.0 - disc_age_h) * 1.5)
 
         created_ts = int(r.get("created_at_ts") or disc_at)
         created_age_h = max(0.0, (now_ts - created_ts) / 3600.0)
-        age_decay = min(14.0, max(0.0, created_age_h - 10.0) * 0.8)
+        age_decay = min(8.0, max(0.0, created_age_h - 10.0) * 0.5)
         return base + fresh_boost - age_decay
 
     def query_items(

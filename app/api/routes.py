@@ -315,19 +315,23 @@ def _digest_section_for(item: Dict[str, Any]) -> str:
 
 def _digest_rank_score(item: Dict[str, Any]) -> float:
     sig = float(item.get("signal_score") or 0.0)
+    brk = supabase_store._breakout_bonus(item)
+    now_ts = int(time.time())
+    disc_age_h = max(0.0, (now_ts - int(item.get("discovered_at") or now_ts)) / 3600.0)
+    fresh = max(0.0, (4.0 - disc_age_h) * 1.0)
     if item.get("jev_evaluated"):
         j = float(item.get("jev_score") or 0.0)
         hype = float(item.get("jev_hype_prob") or 0.0)
         if j < 58.0 or hype >= 68.0:
             return -1.0
         cat = item.get("jev_category") or ""
-        bonus = 4.0 if item.get("jev_playability") == "READY_NOW" else 0.0
+        bonus = 3.5 if item.get("jev_playability") == "READY_NOW" else 0.0
         if cat in ("DEEP_INSIGHT", "MODEL_WEIGHTS"):
-            bonus += 3.5
-        return j * 0.62 + sig * 0.38 + bonus - max(0.0, (hype - 40.0) * 0.3)
+            bonus += 2.5
+        return j * 0.50 + sig * 0.50 + brk + bonus + fresh - max(0.0, (hype - 40.0) * 0.3)
     if sig < 66.0:
         return -1.0
-    return sig * 0.80
+    return sig * 0.84 + brk * 0.6 + fresh
 
 
 def _curate_digest_items(pool: List[Dict[str, Any]], safe_limit: int = 12) -> List[Dict[str, Any]]:

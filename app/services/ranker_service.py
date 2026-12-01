@@ -220,6 +220,9 @@ def compute_signal_score(item: Dict[str, Any]) -> float:
         kv_pts = min(14.0, bm_kv * 2.8) if views >= 1000 else 0.0
         bl_pts = min(14.0, bm_ratio * 20.0) if likes >= 8 else (4.0 if bookmarks >= 3 else 0.0)
         save_pts = min(22.0, max(kv_pts, bl_pts) + 0.35 * min(kv_pts, bl_pts))
+        # Guard against small niche posts (e.g. 75 likes / 3k views) getting max save-ratio points
+        if likes < 150 and views < 20_000 and bookmarks < 120:
+            save_pts = min(11.0, save_pts * 0.55)
         score += save_pts
 
         # Knowledge depth compensation: long-form high-save posts or VIP primary sources without a repo link
