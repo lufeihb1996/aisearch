@@ -452,12 +452,8 @@ class SupabaseRadarStore:
         return new_val
 
     @staticmethod
-    def _feed_combo_score(r: Dict[str, Any], now_ts: int) -> float:
-        """
-        Unified quality + freshness score without the artificial `jev_evaluated desc` wall:
-        - Strong unjudged discoveries compete fairly with judged items right away.
-        - Newly scanned items get a freshness boost; >10h old items gently step back.
-        """
+    def _feed_hot_score(r: Dict[str, Any]) -> float:
+        """Pure quality + community heat score (no time decay, unaffected by read state)."""
         sig = float(r.get("signal_score") or 0.0)
         if r.get("jev_evaluated"):
             j = float(r.get("jev_score") or 0.0)
@@ -467,9 +463,15 @@ class SupabaseRadarStore:
             base = j * 0.58 + sig * 0.42 + play_adj - max(0.0, (hype - 45.0) * 0.35)
             if j < 55.0:
                 base -= 10.0
-        else:
-            base = sig * 0.90
+            return base
+        return sig * 0.90
 
+    @classmethod
+    def _feed_combo_score(cls, r: Dict[str, Any], now_ts: int) -> float:
+        """
+        Unread-first recommendation score = pure quality/heat + fresh-scan boost - gentle old-post decay.
+        """
+        base = cls._feed_hot_score(r)
         disc_at = int(r.get("discovered_at") or now_ts)
         disc_age_h = max(0.0, (now_ts - disc_at) / 3600.0)
         fresh_boost = max(0.0, (4.0 - disc_age_h) * 2.8)
@@ -591,16 +593,23 @@ class SupabaseRadarStore:
 
         unread_filtered = sum(1 for r in filtered if not r.get("is_read"))
 
-        # 3. Sort: Unread ALWAYS first (`is_read == 0`), Read (`is_read == 1`) sunk to the bottom!
+        # 3. Sort:
+        # - `combo` (default): unread first (`is_read == 0`), read sunk to bottom; ranked by quality + freshness.
+        # - `hot`: normal leaderboard, completely unaffected by `is_read`, pure quality + community heat.
+        # - `latest`: normal chronological feed, completely unaffected by `is_read`, newest published first.
+        apply_sink = bool(sink_read and not starred_only and sort not in ("hot", "latest"))
+
         def _sort_key(r: Dict[str, Any]) -> Tuple[Any, ...]:
-            read_flag = (1 if r.get("is_read") else 0) if (sink_read and not starred_only) else 0
+            read_flag = (1 if r.get("is_read") else 0) if apply_sink else 0
             if read_flag == 1:
                 return (1, -int(r.get("read_at") or 0), -float(r.get("signal_score") or 0.0))
 
+            if sort == "hot":
+                return (0, -self._feed_hot_score(r), -int(r.get("created_at_ts") or 0))
+            if sort == "latest":
+                return (0, -int(r.get("created_at_ts") or 0), -self._feed_hot_score(r))
             if sort == "rising":
                 return (0, -float(r.get("rising_score") or 0.0), -float(r.get("growth_per_hour") or 0.0))
-            if sort == "latest":
-                return (0, -int(r.get("created_at_ts") or 0), -float(r.get("jev_score") or 0.0))
             if sort == "views":
                 views = int((r.get("metrics") or {}).get("views") or 0)
                 return (0, -views, -float(r.get("signal_score") or 0.0), -float(r.get("jev_score") or 0.0))

@@ -100,6 +100,14 @@ class StorePayloadTests(unittest.TestCase):
         self.assertEqual(ids, ["new:fresh_unjudged", "old:mediocre_judged", "old:read_high"])
         self.assertEqual(out["unread_total"], 2)
 
+        # Normal 'hot' sort ignores is_read completely so high-score read item stays #1
+        hot_out = self.store.query_items(sort="hot", hours=24, page=1, page_size=10)
+        self.assertEqual([x["id"] for x in hot_out["items"]], ["old:read_high", "new:fresh_unjudged", "old:mediocre_judged"])
+
+        # Normal 'latest' sort ignores is_read completely and orders strictly by created_at_ts desc
+        latest_out = self.store.query_items(sort="latest", hours=24, page=1, page_size=10)
+        self.assertEqual([x["id"] for x in latest_out["items"]], ["new:fresh_unjudged", "old:read_high", "old:mediocre_judged"])
+
     def test_set_read_state_preserves_existing_metrics(self):
         self.client.get.return_value.json.return_value = [
             {"id": "gh:org/repo", "metrics": {"stars": 1200, "forks": 40}}

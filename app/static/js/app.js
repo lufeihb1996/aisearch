@@ -35,12 +35,9 @@ const I18N = {
     time3d: "时间：近 3 天",
     time7d: "时间：近 7 天",
     timeAll: "时间：全部历史",
-    sortCombo: "排序：综合爆款度 (Jev + 20w查看 + 开源)",
-    sortViews: "排序：🔥 查看量 (20w+ 爆款优先)",
-    sortScore: "排序：纯 Jev 技术分 (高 → 低)",
-    sortBookmarks: "排序：干货收藏密度 / Star",
-    sortLatest: "排序：发布时间最新",
-    sortRising: "排序：🚀 正在飙升 (涨速 · 小众优先)",
+    sortCombo: "推荐：待看优先",
+    sortHot: "总榜：综合热度",
+    sortLatest: "时间：最新发布",
     risingBadge: (g) => `🚀 +${g}/小时`,
     risingTitle: "最近两次扫描之间的热度增速（星标 / 点赞 / 分数）",
     loadingFeed: "正在连接情报库...",
@@ -142,12 +139,9 @@ const I18N = {
     time3d: "Time: Last 3 Days",
     time7d: "Time: Last 7 Days",
     timeAll: "Time: All Time",
-    sortCombo: "Sort: Viral Rank (Jev + 200k Views + Open-Source)",
-    sortViews: "Sort: 🔥 Views (200k+ Viral First)",
-    sortScore: "Sort: Pure Jev Score (High → Low)",
-    sortBookmarks: "Sort: Save Density / Stars",
-    sortLatest: "Sort: Latest Published",
-    sortRising: "Sort: 🚀 Rising Fast (growth · small first)",
+    sortCombo: "Feed: Unread First",
+    sortHot: "Top: Overall Heat",
+    sortLatest: "Time: Latest First",
     risingBadge: (g) => `🚀 +${g}/h`,
     risingTitle: "Heat gained per hour between the last two scans (stars / likes / points)",
     loadingFeed: "Connecting to intelligence database...",
@@ -1208,7 +1202,8 @@ document.addEventListener("DOMContentLoaded", () => {
           readBtn.disabled = false;
           return;
         }
-        if (nextRead) {
+        const shouldSinkNow = state.digestMode || state.sort === "combo";
+        if (nextRead && shouldSinkNow) {
           const cardEl = readBtn.closest("[data-card-id]");
           if (cardEl) {
             cardEl.classList.add("is-sinking");
@@ -1238,6 +1233,11 @@ document.addEventListener("DOMContentLoaded", () => {
           if (state.reserveItems.length <= 4 && state.total > state.currentItems.length) {
             refillReserveQueue();
           }
+        } else if (!shouldSinkNow) {
+          // In normal 'hot' / 'latest' sorts, update read badge in place without shifting list order
+          target.is_read = nextRead ? 1 : 0;
+          state.unreadTotal = Math.max(0, state.unreadTotal + (nextRead ? -1 : 1));
+          renderCardsFromState();
         } else {
           // Undo '已看过' from the bottom section -> reload so it returns cleanly to the unread top
           await loadItems();
