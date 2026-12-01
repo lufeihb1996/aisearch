@@ -1,29 +1,29 @@
 const I18N = {
   zh: {
     brandTitle: "AI 新物种猎手雷达",
-    brandSub: "5 源无词捕获 · 书签收藏比提纯 · 评论区一楼穿透 · TypeSafe Jev 终审",
-    sourcesLabel: "数据源 (勾谁看谁 & 扫谁)：",
+    brandSub: "5 源实时捕获 · 评论区穿透 · TypeSafe Jev 终审",
+    sourcesLabel: "来源",
     btnSelectAll: "全选",
-    srcX: "𝕏 为你推荐 & 关注",
-    srcHf: "🤗 HF 论文 & 飙升榜",
-    srcGh: "📦 GitHub 日榜/月榜",
-    srcRd: "👽 Reddit 高赞热帖",
-    srcHn: "🟧 HN 深度文 & 手搓",
+    srcX: "𝕏 推荐·关注",
+    srcHf: "HF 论文·飙升",
+    srcGh: "GitHub 飙升",
+    srcRd: "Reddit 热帖",
+    srcHn: "HN 热议",
     btnDigest: "🏆 今日必读 Top 12",
     btnStarred: "⭐ 收藏夹",
     optJudge18: "Jev 精判 Top 18 条",
     optJudge26: "Jev 精判 Top 26 条",
     optJudge40: "Jev 精判 Top 40 条",
-    btnScan: "⚡ 立即扫描已勾选源",
-    btnScanBusy: "⏳ 正在多源抓取 + Jev 裁判打分中...",
-    scanHint: "勾选上方数据源实时过滤列表；点卡片右上角「✓ 看过」即沉到底部并自动补上新帖",
+    btnScan: "⚡ 立即扫描",
+    btnScanBusy: "⏳ 扫描判分中...",
+    scanHint: "",
     catAll: "全部赛道",
-    catInsight: "💡 深度新知 & 论文",
-    catMedia: "🎬 视频·生图·语音·3D",
-    catModel: "🧠 开源模型 & 权重",
-    catLocal: "⚡ 低显存部署 / 白嫖算力",
-    catWild: "🛠️ AI 实战野生项目",
-    catAgent: "🤖 Agent / 自动化工具",
+    catInsight: "💡 深度新知",
+    catMedia: "🎬 视觉·音视频",
+    catModel: "🧠 开源模型",
+    catLocal: "⚡ 低显存·算力",
+    catWild: "🛠️ 野生项目",
+    catAgent: "🤖 Agent 工具",
     searchPlaceholder: "搜项目名、模型、ComfyUI、GGUF、TTS、Agent...",
     chkReady: "🟢 只看立即可玩/已开源",
     chkVideo: "🎬 只看带演示视频",
@@ -31,13 +31,13 @@ const I18N = {
     readOn: "已看过",
     readOff: "✓ 看过",
     readTitle: "点一下沉到最底下并自动补上新帖（在底部再点可恢复）",
-    time24h: "时间：24小时内",
-    time3d: "时间：近 3 天",
-    time7d: "时间：近 7 天",
-    timeAll: "时间：全部历史",
-    sortCombo: "推荐：待看优先",
-    sortHot: "总榜：综合热度",
-    sortLatest: "时间：最新发布",
+    time24h: "近 24 小时",
+    time3d: "近 3 天",
+    time7d: "近 7 天",
+    timeAll: "全部历史",
+    sortCombo: "排序：待看优先",
+    sortHot: "排序：综合热度",
+    sortLatest: "排序：最新发布",
     risingBadge: (g) => `🚀 +${g}/小时`,
     risingTitle: "最近两次扫描之间的热度增速（星标 / 点赞 / 分数）",
     loadingFeed: "正在连接情报库...",
@@ -52,7 +52,7 @@ const I18N = {
     noSourceEmpty: "未勾选任何数据源 — 请在上方勾选至少 1 个源头（如 📦 GitHub 日榜/月榜）即可立即显示对应项目。",
     noItemsEmpty: "当前筛选下暂无条目 — 点击上方「⚡ 立即扫描已勾选源」一键抓取并由 Jev 判分入库！",
     zeroItems: "0 个精选项目",
-    counterFmt: (unread, total, p, tp) => `待看 ${unread} / 共 ${total} 条 · 第 ${p}/${tp} 页`,
+    counterFmt: (unread, total, p, tp) => `待看 ${unread} / 共 ${total} · ${p}/${tp} 页`,
     pageInfoFmt: (s, e, total, ps) =>
       `正在显示第 <strong>${s}-${e}</strong> 条 · 共 <strong>${total}</strong> 个精选项目（每页 ${ps} 条）`,
     prevPage: "← 上一页",
@@ -90,7 +90,7 @@ const I18N = {
       AGENT_TOOL: "🤖 Agent/新工具",
       PENDING: "⏳ 待精判",
     },
-    digestCounterFmt: (n, h, unread) => `🏆 今日必读精选 ${n} 条（近 ${h}h · 待看 ${unread} 条）`,
+    digestCounterFmt: (n, h, unread) => `今日精选 ${n} 条 · 近 ${h}h · 待看 ${unread}`,
     digestRoleShort: {
       HEADLINE: "🔥 重磅突破",
       INSIGHT: "💡 深度新知",
@@ -105,29 +105,29 @@ const I18N = {
   },
   en: {
     brandTitle: "AI Tech Radar",
-    brandSub: "5-Source Zero-Keyword Discovery · Bookmark Ratio Signal · 1st-Reply Link Rescue · TypeSafe Jev Judge",
-    sourcesLabel: "Sources (Filter & Scan):",
-    btnSelectAll: "Select All",
-    srcX: "𝕏 For You & Following",
-    srcHf: "🤗 HF Papers & Trending",
-    srcGh: "📦 GitHub Daily/Monthly",
-    srcRd: "👽 Reddit Top Vetted",
-    srcHn: "🟧 HN Frontpage & Show",
-    btnDigest: "🏆 Daily Must-Read 12",
+    brandSub: "5-Source Live Discovery · 1st-Reply Link Rescue · TypeSafe Jev Judge",
+    sourcesLabel: "Sources",
+    btnSelectAll: "All",
+    srcX: "𝕏 Timeline",
+    srcHf: "HuggingFace",
+    srcGh: "GitHub",
+    srcRd: "Reddit",
+    srcHn: "Hacker News",
+    btnDigest: "🏆 Must-Read 12",
     btnStarred: "⭐ Starred",
     optJudge18: "Jev Judge Top 18",
     optJudge26: "Jev Judge Top 26",
     optJudge40: "Jev Judge Top 40",
-    btnScan: "⚡ Scan Selected Sources",
-    btnScanBusy: "⏳ Fetching Sources & Running Jev Judge...",
-    scanHint: "Check/uncheck sources to filter live; click '✓ Seen' on any card to move it to the bottom & load the next fresh post",
+    btnScan: "⚡ Scan Now",
+    btnScanBusy: "⏳ Scanning...",
+    scanHint: "",
     catAll: "All Tracks",
-    catInsight: "💡 Deep Insights & Papers",
-    catMedia: "🎬 Video · Image · Audio · 3D",
-    catModel: "🧠 Open Models & Weights",
-    catLocal: "⚡ Low-VRAM & Free GPU",
-    catWild: "🛠️ Wild AI Builds",
-    catAgent: "🤖 Agents & DevTools",
+    catInsight: "💡 Insights",
+    catMedia: "🎬 Media & 3D",
+    catModel: "🧠 Models",
+    catLocal: "⚡ Local GPU",
+    catWild: "🛠️ Builds",
+    catAgent: "🤖 Agents",
     searchPlaceholder: "Search repos, models, ComfyUI, GGUF, TTS, Agent...",
     chkReady: "🟢 Ready / Open-Source Only",
     chkVideo: "🎬 With Demo Video",
@@ -135,13 +135,13 @@ const I18N = {
     readOn: "Seen",
     readOff: "✓ Seen",
     readTitle: "Move card to the bottom and auto-load the next unread item (click again at bottom to undo)",
-    time24h: "Time: Last 24h",
-    time3d: "Time: Last 3 Days",
-    time7d: "Time: Last 7 Days",
-    timeAll: "Time: All Time",
-    sortCombo: "Feed: Unread First",
-    sortHot: "Top: Overall Heat",
-    sortLatest: "Time: Latest First",
+    time24h: "Last 24h",
+    time3d: "Last 3 Days",
+    time7d: "Last 7 Days",
+    timeAll: "All Time",
+    sortCombo: "Sort: Unread First",
+    sortHot: "Sort: Overall Heat",
+    sortLatest: "Sort: Latest First",
     risingBadge: (g) => `🚀 +${g}/h`,
     risingTitle: "Heat gained per hour between the last two scans (stars / likes / points)",
     loadingFeed: "Connecting to intelligence database...",
@@ -156,7 +156,7 @@ const I18N = {
     noSourceEmpty: "No sources selected — check at least 1 source above (e.g. 📦 GitHub Surging Repos) to display items.",
     noItemsEmpty: "No items match current filters — click '⚡ Scan Selected Sources' above to fetch & score fresh projects!",
     zeroItems: "0 items",
-    counterFmt: (unread, total, p, tp) => `${unread} unread / ${total} items · Page ${p}/${tp}`,
+    counterFmt: (unread, total, p, tp) => `${unread}/${total} unread · p.${p}/${tp}`,
     pageInfoFmt: (s, e, total, ps) =>
       `Showing <strong>${s}-${e}</strong> of <strong>${total}</strong> items (${ps} / page)`,
     prevPage: "← Prev",
@@ -194,7 +194,7 @@ const I18N = {
       AGENT_TOOL: "🤖 Agent / DevTool",
       PENDING: "⏳ Unjudged",
     },
-    digestCounterFmt: (n, h, unread) => `🏆 Top ${n} Must-Reads (last ${h}h · ${unread} unread)`,
+    digestCounterFmt: (n, h, unread) => `Top ${n} · ${h}h · ${unread} unread`,
     digestRoleShort: {
       HEADLINE: "🔥 Major Drop",
       INSIGHT: "💡 Deep Insight",
@@ -444,15 +444,17 @@ function updateTranslatePageButton() {
   const visible = getVisibleItems();
   if (!visible.length) {
     btn.disabled = true;
-    btn.textContent = dict.btnTrPageEmpty;
+    btn.classList.add("hidden");
     return;
   }
   const untranslated = visible.filter((x) => !(x.zh_translated && x.zh_title));
   if (untranslated.length === 0) {
     btn.disabled = true;
+    btn.classList.add("hidden");
     btn.textContent = dict.btnTrPageAllDone;
   } else {
     btn.disabled = false;
+    btn.classList.remove("hidden");
     btn.textContent = dict.btnTrPageCount(untranslated.length);
   }
 }
@@ -1086,10 +1088,19 @@ document.addEventListener("DOMContentLoaded", () => {
     renderCardsFromState();
   });
 
+  function syncSelectAllState() {
+    const allBtn = document.getElementById("btn-select-all-sources");
+    if (!allBtn) return;
+    const total = document.querySelectorAll(".source-toggle input").length;
+    const checked = getCheckedSources().length;
+    allBtn.classList.toggle("is-all-on", checked === total);
+  }
+
   // Source toggle: immediately filters the list AND controls scan scope
   document.querySelectorAll(".source-toggle input").forEach((inp) => {
     inp.addEventListener("change", () => {
       inp.closest(".source-toggle").classList.toggle("checked", inp.checked);
+      syncSelectAllState();
       exitSpecialModes();
       state.page = 1;
       loadItems();
@@ -1101,6 +1112,7 @@ document.addEventListener("DOMContentLoaded", () => {
       inp.checked = true;
       inp.closest(".source-toggle").classList.add("checked");
     });
+    syncSelectAllState();
     exitSpecialModes();
     state.page = 1;
     loadItems();
