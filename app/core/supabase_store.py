@@ -507,8 +507,11 @@ class SupabaseRadarStore:
             elif pts >= 70:
                 bonus = 2.5
 
-        if r.get("jev_evaluated") and float(r.get("jev_hype_prob") or 0.0) >= 55.0:
-            bonus *= 0.3
+        if r.get("jev_evaluated"):
+            hype = float(r.get("jev_hype_prob") or 0.0)
+            j = float(r.get("jev_score") or 0.0)
+            if hype >= 55.0 and j < 68.0:
+                bonus *= 0.3
         return bonus
 
     @classmethod
@@ -521,9 +524,15 @@ class SupabaseRadarStore:
             hype = float(r.get("jev_hype_prob") or 0.0)
             play = r.get("jev_playability") or ""
             play_adj = 5.0 if play == "READY_NOW" else (-10.0 if play == "WAITLIST_HYPE" else 0.0)
-            base = j * 0.50 + sig * 0.50 + play_adj + brk - max(0.0, (hype - 45.0) * 0.35)
-            if j < 55.0:
+            if j >= 70.0:
+                hype_pen = min(6.0, max(0.0, (hype - 55.0) * 0.20))
+            else:
+                hype_pen = max(0.0, (hype - 45.0) * 0.35)
+            base = j * 0.50 + sig * 0.50 + play_adj + brk - hype_pen
+            if j < 42.0:
                 base -= 10.0
+            elif j < 48.0:
+                base -= 4.0
             return base
         return sig * 0.88 + brk * 0.6
 
@@ -599,8 +608,12 @@ class SupabaseRadarStore:
             if not include_noise and not starred_only:
                 if r.get("jev_category") == "NOISE":
                     continue
-                if r.get("jev_evaluated") and float(r.get("jev_hype_prob") or 0.0) >= 75.0:
-                    continue
+                if r.get("jev_evaluated"):
+                    hype = float(r.get("jev_hype_prob") or 0.0)
+                    j_val = float(r.get("jev_score") or 0.0)
+                    # Only hide true low-substance hype bait; never hide high-value open-source breakthroughs.
+                    if hype >= 75.0 and j_val < 55.0:
+                        continue
                 if not r.get("jev_evaluated") and float(r.get("signal_score") or 0.0) < min_sig:
                     continue
             window_visible.append(r)

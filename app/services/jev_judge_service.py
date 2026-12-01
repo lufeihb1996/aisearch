@@ -109,15 +109,19 @@ class JevJudgeService:
                     "and real benchmarks just as highly as great open-source repos."
                 ),
                 criteria=[
-                    "Trivial noise, newbie question, or repetitive fluff",
-                    "Minor incremental update or routine chatter",
-                    "Solid useful tool, paper, benchmark, or workflow",
-                    "High-impact release, eye-opening technical insight, or must-read resource",
-                    "Breakthrough model/paper/speedup or extraordinarily valuable AI project/knowledge",
+                    "Noise, spam, newbie help request, or zero-substance chatter",
+                    "Routine commentary, minor patch, or low-novelty wrapper",
+                    "Decent incremental update, niche utility, or standard news item",
+                    "Solid practical open-source tool, notable model or paper, strong benchmark, or insightful engineering post worth reading today",
+                    "Major breakthrough model/paper, jaw-dropping technical feat or speedup, or must-try viral release",
                 ],
             ),
             "is_hype_bait": Noul(
-                instructions="Is this post mostly exaggerated clickbait or marketing fluff lacking real substance?"
+                instructions=(
+                    "Is this post mostly empty clickbait, engagement farming, or pure marketing fluff WITHOUT tangible substance? "
+                    "Score LOW (near 0) whenever the post ships verifiable open-source code, open model weights, a research paper, "
+                    "real benchmarks, or a concrete technical demo — even if the title or feat sounds dramatic or surprising."
+                )
             ),
         }
 

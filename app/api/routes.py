@@ -3,7 +3,7 @@ import logging
 import re
 import secrets
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 from urllib.parse import urlparse
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -313,6 +313,184 @@ def _digest_section_for(item: Dict[str, Any]) -> str:
     return "BUILDER"
 
 
+_MODEL_VARIANT_SUFFIX_RE = re.compile(
+    r"(?:[-_.]+"
+    r"(?:gguf|mlx|fp8|fp4|fp16|bf16|int4|int8|awq|gptq|exl2|nvfp4|nf4|bnb|"
+    r"q\d(?:_[a-z0-9]+)?|iq\d(?:_[a-z0-9]+)?|nariq|gsq|rco|preview|instruct|chat|base|it|hf|"
+    r"lora|adapter|pi|uncensored|abliterated|distill|distilled|quant|quantized|merged|pruned|"
+    r"weights|checkpoint|release|\d+(?:\.\d+)?[bm])"
+    r")+$",
+    re.IGNORECASE,
+)
+
+_MODEL_SLUG_IN_TEXT_RE = re.compile(
+    r"\b([a-z][a-z0-9]{1,20}(?:[-_.][a-z0-9]+)+)\b",
+    re.IGNORECASE,
+)
+
+_MODEL_SPACE_VER_RE = re.compile(
+    r"\b([a-z][a-z0-9-]{2,22})\s+(\d+(?:\.\d+){1,2})\b",
+    re.IGNORECASE,
+)
+
+_ARXIV_ID_RE = re.compile(r"\b(\d{4}\.\d{4,5})\b")
+
+_GENERIC_SLUG_IGNORE = {
+    "text-generation",
+    "image-to-text",
+    "image-text-to-text",
+    "image-to-image",
+    "image-text-to-video",
+    "text-to-video",
+    "text-to-image",
+    "text-to-speech",
+    "depth-estimation",
+    "open-source",
+    "open-weights",
+    "bare-metal",
+    "real-time",
+    "zero-shot",
+    "one-shot",
+    "few-shot",
+    "self-improvement",
+    "post-training",
+    "pre-training",
+    "fine-tuning",
+    "fine-tune",
+    "cross-platform",
+    "end-to-end",
+    "step-by-step",
+    "plug-and-play",
+    "state-of-the-art",
+    "high-resolution",
+    "low-latency",
+    "multi-modal",
+    "multi-agent",
+    "long-context",
+    "claude-code",
+    "gpt-4",
+    "gpt-5",
+    "gemini-4",
+    "gemini-3",
+}
+
+_TITLE_STOPWORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
+    "our", "new", "how", "why", "what", "can", "your", "its", "into", "about",
+    "just", "today", "released", "release", "open", "source", "sourced", "model",
+    "models", "llm", "llms", "code", "using", "based", "paper", "papers", "agent",
+    "agents", "local", "locally", "run", "running", "now", "out", "here", "one",
+    "two", "all", "you", "have", "has", "not", "but", "more", "than", "very",
+    "make", "making", "build", "building", "show", "announcing", "introducing",
+    "first", "time", "video", "image", "audio", "speech", "text", "tool", "tools",
+    "free", "fast", "faster", "best", "full", "simple", "guide", "visual",
+}
+
+
+def _normalize_model_slug(raw: str) -> str:
+    slug = (raw or "").strip().lower().strip("-_.")
+    if not slug:
+        return ""
+    slug = re.sub(r"[_]+", "-", slug)
+    slug = _MODEL_VARIANT_SUFFIX_RE.sub("", slug).strip("-_.")
+    if len(slug) < 4 or not re.match(r"^[a-z]{2,}", slug):
+        return ""
+    if slug in _GENERIC_SLUG_IGNORE:
+        return ""
+    return slug
+
+
+def _digest_topic_keys(item: Dict[str, Any]) -> Set[str]:
+    """
+    Extracts normalized project/model/paper topic keys so multiple quantizations,
+    adapters, or cross-platform reposts of the exact same release share at most 1 Top-12 slot.
+    """
+    keys: Set[str] = set()
+    iid = str(item.get("id") or "").strip()
+    src = _digest_platform(item.get("source", ""))
+
+    if iid.startswith("gh:") and "/" in iid[3:]:
+        keys.add(f"gh:{iid[3:].lower()}")
+    elif iid.startswith("hf:model:") and "/" in iid[9:]:
+        repo = iid[9:].split("/", 1)[1]
+        norm = _normalize_model_slug(repo)
+        if norm:
+            keys.add(f"model:{norm}")
+    elif iid.startswith("hf:paper:"):
+        m_arx = _ARXIV_ID_RE.search(iid)
+        if m_arx:
+            keys.add(f"arxiv:{m_arx.group(1)}")
+
+    urls: List[str] = []
+    if item.get("url"):
+        urls.append(str(item["url"]))
+    for lk in item.get("project_links") or []:
+        if isinstance(lk, dict) and lk.get("url"):
+            urls.append(str(lk["url"]))
+
+    for u in urls:
+        parsed = urlparse(u)
+        host = (parsed.hostname or "").lower()
+        parts = [p for p in (parsed.path or "").split("/") if p]
+        if host in ("github.com", "www.github.com") and len(parts) >= 2:
+            repo_key = f"{parts[0]}/{parts[1].removesuffix('.git')}".lower()
+            keys.add(f"gh:{repo_key}")
+        elif host in ("huggingface.co", "www.huggingface.co"):
+            if len(parts) >= 2 and parts[0] == "papers":
+                m_arx = _ARXIV_ID_RE.search(parts[1])
+                if m_arx:
+                    keys.add(f"arxiv:{m_arx.group(1)}")
+            elif len(parts) >= 2 and parts[0] not in ("datasets", "spaces", "blog", "docs", "posts"):
+                norm = _normalize_model_slug(parts[1])
+                if norm:
+                    keys.add(f"model:{norm}")
+        elif "arxiv.org" in host:
+            m_arx = _ARXIV_ID_RE.search(parsed.path or "")
+            if m_arx:
+                keys.add(f"arxiv:{m_arx.group(1)}")
+
+    # Extract explicit versioned model family slugs from title (skip GitHub descriptions so a repo
+    # mentioning "Qwen3-0.6B" in its tagline does not collide with Qwen3-0.6B weight releases).
+    raw_title = str(item.get("raw_title") or "")
+    if src != "github" and raw_title:
+        for m in _MODEL_SLUG_IN_TEXT_RE.finditer(raw_title):
+            tok = m.group(1)
+            if not re.search(r"\d", tok):
+                continue
+            norm = _normalize_model_slug(tok)
+            if norm and re.search(r"\d", norm):
+                keys.add(f"model:{norm}")
+        for m in _MODEL_SPACE_VER_RE.finditer(raw_title):
+            norm = _normalize_model_slug(f"{m.group(1)}-{m.group(2)}")
+            if norm and re.search(r"\d", norm):
+                keys.add(f"model:{norm}")
+
+    return keys
+
+
+def _digest_title_tokens(item: Dict[str, Any]) -> Set[str]:
+    title = str(item.get("raw_title") or "").lower()
+    if _digest_platform(item.get("source", "")) == "github" and ":" in title:
+        title = title.split(":", 1)[1]
+    tokens = {
+        w
+        for w in re.findall(r"[a-z][a-z0-9]{2,}", title)
+        if w not in _TITLE_STOPWORDS
+    }
+    return tokens
+
+
+def _titles_overlap_same_story(tokens_a: Set[str], tokens_b: Set[str]) -> bool:
+    if len(tokens_a) < 4 or len(tokens_b) < 4:
+        return False
+    inter = len(tokens_a & tokens_b)
+    if inter < 4:
+        return False
+    smaller = min(len(tokens_a), len(tokens_b))
+    union = len(tokens_a | tokens_b)
+    return (inter / smaller) >= 0.72 or (inter / union) >= 0.55
+
+
 def _digest_rank_score(item: Dict[str, Any]) -> float:
     sig = float(item.get("signal_score") or 0.0)
     brk = supabase_store._breakout_bonus(item)
@@ -322,13 +500,29 @@ def _digest_rank_score(item: Dict[str, Any]) -> float:
     if item.get("jev_evaluated"):
         j = float(item.get("jev_score") or 0.0)
         hype = float(item.get("jev_hype_prob") or 0.0)
-        if j < 58.0 or hype >= 68.0:
+        if j < 46.0:
+            return -1.0
+        # 46..55 solid items need strong community proof and low hype to earn a Top-12 slot
+        if j < 56.0 and (hype >= 45.0 or (sig < 70.0 and brk < 2.5)):
+            return -1.0
+        # Reject hype clickbait unless Jev >= 70 (true breakthrough) or Jev >= 60 with massive community proof
+        if hype >= 72.0 and j < 60.0:
+            return -1.0
+        if hype >= 72.0 and j < 70.0 and sig < 82.0:
             return -1.0
         cat = item.get("jev_category") or ""
         bonus = 3.5 if item.get("jev_playability") == "READY_NOW" else 0.0
         if cat in ("DEEP_INSIGHT", "MODEL_WEIGHTS"):
             bonus += 2.5
-        return j * 0.50 + sig * 0.50 + brk + bonus + fresh - max(0.0, (hype - 40.0) * 0.3)
+        if _digest_platform(item.get("source", "")) == "hackernews":
+            pts = int((item.get("metrics") or {}).get("points") or 0)
+            if pts >= 100:
+                bonus += 2.5
+        if j >= 70.0:
+            hype_pen = min(5.0, max(0.0, (hype - 55.0) * 0.20))
+        else:
+            hype_pen = min(10.0, max(0.0, (hype - 40.0) * 0.30))
+        return j * 0.50 + sig * 0.50 + brk + bonus + fresh - hype_pen
     if sig < 66.0:
         return -1.0
     return sig * 0.84 + brk * 0.6 + fresh
@@ -346,12 +540,14 @@ def _curate_digest_items(pool: List[Dict[str, Any]], safe_limit: int = 12) -> Li
     scored.sort(key=lambda tup: (tup[0], tup[1]))
 
     selected: List[Dict[str, Any]] = []
-    seen_ckey: set[str] = set()
+    seen_ckey: Set[str] = set()
+    seen_topics: Set[str] = set()
+    selected_title_tokens: List[Set[str]] = []
     plat_counts: Dict[str, int] = {}
     author_counts: Dict[str, int] = {}
 
-    # Pass 1: strict platform diversity (max 3 per platform, max 1 per author) on unread items first
-    # Pass 2: relax platform cap to 5 if needed to fill `safe_limit`
+    # Pass 1: strict platform diversity (max 3 per platform, max 1 per author, max 1 per project/model topic)
+    # Pass 2: relax platform cap to 5 if needed to fill `safe_limit` (still deduplicating topics!)
     for max_per_plat in (3, 5):
         for _, _, rk, it in scored:
             if len(selected) >= safe_limit:
@@ -365,7 +561,16 @@ def _curate_digest_items(pool: List[Dict[str, Any]], safe_limit: int = 12) -> Li
                 continue
             if author and author_counts.get(author, 0) >= (2 if max_per_plat > 3 else 1):
                 continue
+            tkeys = _digest_topic_keys(it)
+            if tkeys and (tkeys & seen_topics):
+                continue
+            ttoks = _digest_title_tokens(it)
+            if ttoks and any(_titles_overlap_same_story(ttoks, prev) for prev in selected_title_tokens):
+                continue
             seen_ckey.add(ckey)
+            seen_topics.update(tkeys)
+            if ttoks:
+                selected_title_tokens.append(ttoks)
             plat_counts[plat] = plat_counts.get(plat, 0) + 1
             if author:
                 author_counts[author] = author_counts.get(author, 0) + 1

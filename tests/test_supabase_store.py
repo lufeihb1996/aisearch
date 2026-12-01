@@ -147,6 +147,73 @@ class StorePayloadTests(unittest.TestCase):
         self.assertIn("HF Space 试玩榜", picked_badges)
         self.assertIn("GitHub 月度霸榜", picked_badges)
 
+    def test_high_jev_breakthrough_survives_high_hype_while_clickbait_is_hidden(self):
+        now = int(time.time())
+        rows = [
+            {
+                "id": "gh:alesha-pro/llm.asm",
+                "source": "github",
+                "jev_evaluated": 1,
+                "jev_score": 83.8,
+                "jev_hype_prob": 78.0,
+                "jev_category": "WILD_PROJECT",
+                "jev_playability": "READY_NOW",
+                "signal_score": 76.0,
+                "created_at_ts": now - 3600,
+                "discovered_at": now - 3600,
+                "metrics": {"stars": 1500, "stars_today": 300},
+            },
+            {
+                "id": "hn:nvdriver",
+                "source": "hackernews",
+                "jev_evaluated": 1,
+                "jev_score": 61.8,
+                "jev_hype_prob": 84.0,
+                "jev_category": "LOCAL_HACK",
+                "jev_playability": "READY_NOW",
+                "signal_score": 88.0,
+                "created_at_ts": now - 3600,
+                "discovered_at": now - 3600,
+                "metrics": {"points": 813},
+            },
+            {
+                "id": "x:empty_hype_bait",
+                "source": "x_home",
+                "jev_evaluated": 1,
+                "jev_score": 35.0,
+                "jev_hype_prob": 82.0,
+                "jev_category": "WILD_PROJECT",
+                "jev_playability": "WAITLIST_HYPE",
+                "signal_score": 85.0,
+                "created_at_ts": now - 1800,
+                "discovered_at": now - 1800,
+                "metrics": {"likes": 900},
+            },
+        ]
+        self.client.get.return_value.json.return_value = rows
+        out = self.store.query_items(sort="hot", hours=24, page=1, page_size=10)
+        ids = [x["id"] for x in out["items"]]
+        self.assertEqual(ids, ["gh:alesha-pro/llm.asm", "hn:nvdriver"])
+        self.assertNotIn("x:empty_hype_bait", ids)
+
+    def test_solid_50_point_tool_has_no_cliff_penalty(self):
+        solid = {
+            "source": "huggingface",
+            "jev_evaluated": 1,
+            "jev_score": 50.2,
+            "jev_hype_prob": 15.0,
+            "jev_playability": "READY_NOW",
+            "signal_score": 78.0,
+            "metrics": {"downloads": 210_000},
+        }
+        weak = dict(solid, jev_score=38.0)
+        # Difference should be (50.2 - 38.0)*0.5 = 6.1 plus the 10-point penalty applied only below 42.0
+        self.assertAlmostEqual(
+            self.store._feed_hot_score(solid) - self.store._feed_hot_score(weak),
+            16.1,
+            places=1,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
