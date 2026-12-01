@@ -1131,18 +1131,6 @@ document.addEventListener("DOMContentLoaded", () => {
     loadItems();
   });
 
-  document.getElementById("chk-ready-only").addEventListener("change", (e) => {
-    state.readyOnly = e.target.checked;
-    state.page = 1;
-    loadItems();
-  });
-
-  document.getElementById("chk-video-only").addEventListener("change", (e) => {
-    state.videoOnly = e.target.checked;
-    state.page = 1;
-    loadItems();
-  });
-
   document.getElementById("time-select").addEventListener("change", (e) => {
     state.hours = parseInt(e.target.value, 10) || 0;
     state.page = 1;
