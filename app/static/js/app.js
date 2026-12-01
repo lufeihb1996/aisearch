@@ -16,7 +16,7 @@ const I18N = {
     optJudge40: "Jev 精判 Top 40 条",
     btnScan: "⚡ 立即扫描已勾选源",
     btnScanBusy: "⏳ 正在多源抓取 + Jev 裁判打分中...",
-    scanHint: "勾选上方数据源实时过滤列表；点「🏆 今日必读 Top 12」3 分钟扫完各渠道去重后的今日最精华 AI 知识与新品",
+    scanHint: "勾选上方数据源实时过滤列表；点卡片右上角「✓ 看过」即沉到底部并自动补上新帖",
     catAll: "全部赛道",
     catInsight: "💡 深度新知 & 论文",
     catMedia: "🎬 视频·生图·语音·3D",
@@ -27,12 +27,10 @@ const I18N = {
     searchPlaceholder: "搜项目名、模型、ComfyUI、GGUF、TTS、Agent...",
     chkReady: "🟢 只看立即可玩/已开源",
     chkVideo: "🎬 只看带演示视频",
-    chkUnread: "👁 只看未读",
     freshPill: "🆕 新上榜",
-    readOn: "已读",
-    readOff: "✓",
-    readTitle: "切换已读/未读（点开链接或展开原文也会自动标为已读）",
-    noUnreadEmpty: "当前页没有未读条目 — 取消勾选「👁 只看未读」或翻到下一页查看更多。",
+    readOn: "已看过",
+    readOff: "✓ 看过",
+    readTitle: "点一下沉到最底下并自动补上新帖（在底部再点可恢复）",
     time24h: "时间：24小时内",
     time3d: "时间：近 3 天",
     time7d: "时间：近 7 天",
@@ -48,16 +46,16 @@ const I18N = {
     loadingFeed: "正在连接情报库...",
     btnCancel: "取消",
     authTitle: "管理员登录",
-    authTip: "登录后可使用中文提炼翻译功能（浏览、扫描与收藏无需登录）。",
+    authTip: "登录后可使用中文提炼翻译功能（线上浏览、扫描与标已看无需登录）。",
     lblAuthUser: "账号",
     lblAuthPass: "密码",
     btnLogin: "登录",
     btnSignInTop: "🔑 登录",
     btnSignedInFmt: (u) => `👤 ${u} (退出)`,
-    noSourceEmpty: "未勾选任何数据源 — 请在上方勾选至少 1 个源头（如 📦 GitHub 暴涨新库）即可立即显示对应项目。",
+    noSourceEmpty: "未勾选任何数据源 — 请在上方勾选至少 1 个源头（如 📦 GitHub 日榜/月榜）即可立即显示对应项目。",
     noItemsEmpty: "当前筛选下暂无条目 — 点击上方「⚡ 立即扫描已勾选源」一键抓取并由 Jev 判分入库！",
     zeroItems: "0 个精选项目",
-    counterFmt: (total, p, tp) => `共 ${total} 条 · 第 ${p}/${tp} 页`,
+    counterFmt: (unread, total, p, tp) => `待看 ${unread} / 共 ${total} 条 · 第 ${p}/${tp} 页`,
     pageInfoFmt: (s, e, total, ps) =>
       `正在显示第 <strong>${s}-${e}</strong> 条 · 共 <strong>${total}</strong> 个精选项目（每页 ${ps} 条）`,
     prevPage: "← 上一页",
@@ -95,7 +93,7 @@ const I18N = {
       AGENT_TOOL: "🤖 Agent/新工具",
       PENDING: "⏳ 待精判",
     },
-    digestCounterFmt: (n, h) => `🏆 今日必读精选 ${n} 条（近 ${h}h 跨源去重 · 按含金量 #1–#${n} 排序）`,
+    digestCounterFmt: (n, h, unread) => `🏆 今日必读精选 ${n} 条（近 ${h}h · 待看 ${unread} 条）`,
     digestRoleShort: {
       HEADLINE: "🔥 重磅突破",
       INSIGHT: "💡 深度新知",
@@ -125,7 +123,7 @@ const I18N = {
     optJudge40: "Jev Judge Top 40",
     btnScan: "⚡ Scan Selected Sources",
     btnScanBusy: "⏳ Fetching Sources & Running Jev Judge...",
-    scanHint: "Check/uncheck sources to filter live; click '🏆 Daily Must-Read 12' for a deduplicated 3-minute AI briefing",
+    scanHint: "Check/uncheck sources to filter live; click '✓ Seen' on any card to move it to the bottom & load the next fresh post",
     catAll: "All Tracks",
     catInsight: "💡 Deep Insights & Papers",
     catMedia: "🎬 Video · Image · Audio · 3D",
@@ -136,12 +134,10 @@ const I18N = {
     searchPlaceholder: "Search repos, models, ComfyUI, GGUF, TTS, Agent...",
     chkReady: "🟢 Ready / Open-Source Only",
     chkVideo: "🎬 With Demo Video",
-    chkUnread: "👁 Unread Only",
     freshPill: "🆕 NEW",
-    readOn: "Read",
-    readOff: "✓",
-    readTitle: "Toggle read/unread (clicking links or expanding raw text marks read automatically)",
-    noUnreadEmpty: "No unread items on this page — uncheck '👁 Unread Only' or try the next page.",
+    readOn: "Seen",
+    readOff: "✓ Seen",
+    readTitle: "Move card to the bottom and auto-load the next unread item (click again at bottom to undo)",
     time24h: "Time: Last 24h",
     time3d: "Time: Last 3 Days",
     time7d: "Time: Last 7 Days",
@@ -166,7 +162,7 @@ const I18N = {
     noSourceEmpty: "No sources selected — check at least 1 source above (e.g. 📦 GitHub Surging Repos) to display items.",
     noItemsEmpty: "No items match current filters — click '⚡ Scan Selected Sources' above to fetch & score fresh projects!",
     zeroItems: "0 items",
-    counterFmt: (total, p, tp) => `${total} items · Page ${p}/${tp}`,
+    counterFmt: (unread, total, p, tp) => `${unread} unread / ${total} items · Page ${p}/${tp}`,
     pageInfoFmt: (s, e, total, ps) =>
       `Showing <strong>${s}-${e}</strong> of <strong>${total}</strong> items (${ps} / page)`,
     prevPage: "← Prev",
@@ -204,7 +200,7 @@ const I18N = {
       AGENT_TOOL: "🤖 Agent / DevTool",
       PENDING: "⏳ Unjudged",
     },
-    digestCounterFmt: (n, h) => `🏆 Top ${n} Must-Reads (last ${h}h across sources)`,
+    digestCounterFmt: (n, h, unread) => `🏆 Top ${n} Must-Reads (last ${h}h · ${unread} unread)`,
     digestRoleShort: {
       HEADLINE: "🔥 Major Drop",
       INSIGHT: "💡 Deep Insight",
@@ -238,92 +234,38 @@ const SOURCE_BADGE_EN = {
   "HN 深度热议": "HN Frontpage",
 };
 
-const READ_STORAGE_KEY = "ai_radar_read_ids";
-const MAX_STORED_READ_IDS = 800;
-
-function _loadReadIds() {
-  try {
-    const arr = JSON.parse(localStorage.getItem(READ_STORAGE_KEY) || "[]");
-    return Array.isArray(arr) ? new Set(arr.filter((x) => typeof x === "string" && x)) : new Set();
-  } catch (_) {
-    return new Set();
-  }
-}
-
-const _readIdSet = _loadReadIds();
-
-function _persistReadIds() {
-  try {
-    const arr = Array.from(_readIdSet);
-    const trimmed = arr.length > MAX_STORED_READ_IDS ? arr.slice(arr.length - MAX_STORED_READ_IDS) : arr;
-    localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(trimmed));
-  } catch (_) {}
-}
-
-function isItemRead(id) {
-  return !!id && _readIdSet.has(id);
-}
-
-function setItemReadState(id, shouldBeRead) {
-  if (!id) return;
-  if (shouldBeRead) {
-    _readIdSet.delete(id);
-    _readIdSet.add(id);
-    state.lastScanNewIds.delete(id);
-  } else {
-    _readIdSet.delete(id);
-  }
-  _persistReadIds();
-}
-
-function syncCardReadDom(cardEl, id) {
-  if (!cardEl || !id) return;
-  const dict = t();
-  const read = isItemRead(id);
-  cardEl.classList.toggle("is-read", read);
-  if (read) {
-    cardEl.classList.remove("is-fresh");
-    cardEl.querySelector(".fresh-pill")?.remove();
-  }
-  const btn = cardEl.querySelector("[data-read-id]");
-  if (btn) {
-    btn.classList.toggle("is-read", read);
-    btn.textContent = read ? dict.readOn : dict.readOff;
-  }
-}
-
 const state = {
   uiLang: localStorage.getItem("ai_radar_ui_lang") === "en" ? "en" : "zh",
-  starredOnly: false,
   digestMode: false,
   digestWindowHours: 24,
   category: "all",
   readyOnly: false,
   videoOnly: false,
-  unreadOnly: false,
   q: "",
   sort: "combo",
   hours: 24,
   page: 1,
   pageSize: 10,
-  effectivePageSize: 10,
   total: 0,
+  unreadTotal: 0,
   totalPages: 1,
   currentItems: [],
+  reserveItems: [],
+  justShelvedId: "",
   lastScanNewIds: new Set(),
   // Per-card language override: stores card IDs explicitly toggled away from default
   cardModeOverrides: {},
 };
 
 function isFreshItem(it) {
-  if (!it || !it.id || isItemRead(it.id)) return false;
+  if (!it || !it.id || it.is_read) return false;
   if (state.lastScanNewIds.has(it.id)) return true;
   const disc = Number(it.discovered_at) || 0;
   return disc > 0 && Math.floor(Date.now() / 1000) - disc <= 2700;
 }
 
 function getVisibleItems() {
-  return state.unreadOnly ? state.currentItems.filter((x) => !isItemRead(x.id)) : state.currentItems;
+  return state.currentItems;
 }
 
 function t() {
@@ -569,34 +511,94 @@ function renderPagination(total, page, totalPages, pageSize) {
 function renderCardsFromState() {
   const grid = document.getElementById("cards-grid");
   const dict = t();
-  const visible = getVisibleItems();
-  const pageSizeUsed = state.effectivePageSize || state.pageSize;
+  const visible = state.currentItems;
 
   if (state.digestMode) {
+    const unreadInView = visible.filter((x) => !x.is_read).length;
     document.getElementById("result-counter").textContent =
-      visible.length > 0 ? dict.digestCounterFmt(visible.length, state.digestWindowHours || 24) : dict.zeroItems;
+      visible.length > 0 ? dict.digestCounterFmt(visible.length, state.digestWindowHours || 24, unreadInView) : dict.zeroItems;
   } else {
     document.getElementById("result-counter").textContent =
-      state.total > 0 ? dict.counterFmt(state.total, state.page, state.totalPages) : dict.zeroItems;
+      state.total > 0 ? dict.counterFmt(state.unreadTotal, state.total, state.page, state.totalPages) : dict.zeroItems;
   }
 
   if (!visible.length) {
     const checked = getCheckedSources();
-    let msg = dict.noItemsEmpty;
-    if (!state.starredOnly && !state.digestMode && checked.length === 0) {
-      msg = dict.noSourceEmpty;
-    } else if (state.unreadOnly && state.currentItems.length > 0) {
-      msg = dict.noUnreadEmpty;
-    }
+    const msg = !state.digestMode && checked.length === 0 ? dict.noSourceEmpty : dict.noItemsEmpty;
     grid.innerHTML = `<div class="empty-state">${esc(msg)}</div>`;
-    renderPagination(state.digestMode ? 0 : state.total, state.page, state.totalPages, pageSizeUsed);
+    renderPagination(state.digestMode ? 0 : state.total, state.page, state.totalPages, state.pageSize);
     updateTranslatePageButton();
     return;
   }
 
   grid.innerHTML = visible.map(renderCard).join("");
-  renderPagination(state.digestMode ? 0 : state.total, state.page, state.totalPages, pageSizeUsed);
+  state.justShelvedId = "";
+  renderPagination(state.digestMode ? 0 : state.total, state.page, state.totalPages, state.pageSize);
   updateTranslatePageButton();
+}
+
+function _buildFeedParams(pageNum, pageSizeReq) {
+  const checked = getCheckedSources();
+  const params = new URLSearchParams();
+  params.set("source", checked.length === 5 ? "all" : checked.join(","));
+  params.set("category", state.category);
+  if (state.readyOnly) params.set("playability", "READY_NOW");
+  if (state.videoOnly) params.set("has_video", "true");
+  if (state.q) params.set("q", state.q);
+  params.set("sort", state.sort);
+  params.set("hours", String(state.hours));
+  params.set("page", String(pageNum));
+  params.set("page_size", String(pageSizeReq));
+  return params;
+}
+
+let _refillInFlight = false;
+async function refillReserveQueue() {
+  if (_refillInFlight) return;
+  const checked = getCheckedSources();
+  if (!state.digestMode && checked.length === 0) return;
+  _refillInFlight = true;
+  try {
+    const url = state.digestMode
+      ? `/api/digest?hours=${encodeURIComponent(state.hours || 24)}&limit=24`
+      : `/api/items?${_buildFeedParams(1, 26).toString()}`;
+    const res = await fetch(url);
+    if (!res.ok) return;
+    const data = await res.json();
+    const seenIds = new Set([
+      ...state.currentItems.map((x) => x.id),
+      ...state.reserveItems.map((x) => x.id),
+    ]);
+    for (const it of data.items || []) {
+      if (it.id && !seenIds.has(it.id)) {
+        seenIds.add(it.id);
+        state.reserveItems.push(it);
+      }
+    }
+    if (data.unread_total !== undefined && !state.digestMode) {
+      state.unreadTotal = data.unread_total;
+    }
+  } catch (_) {
+  } finally {
+    _refillInFlight = false;
+  }
+}
+
+let _autoTrInFlight = false;
+async function autoTranslateVisibleUnread() {
+  if (_autoTrInFlight) return;
+  if (!(getSavedAuth() && getSavedAuth().access_token)) return;
+  const missing = state.currentItems
+    .filter((x) => !x.is_read && !(x.zh_translated && x.zh_title))
+    .map((x) => x.id)
+    .slice(0, 10);
+  if (!missing.length) return;
+  _autoTrInFlight = true;
+  try {
+    await translateItemsByIds(missing, null, { silent: true });
+  } finally {
+    _autoTrInFlight = false;
+  }
 }
 
 let _loadAbortCtrl = null;
@@ -615,24 +617,29 @@ async function loadItems() {
     const ctrl = new AbortController();
     _loadAbortCtrl = ctrl;
     try {
-      const res = await fetch(`/api/digest?hours=${encodeURIComponent(state.hours || 24)}&limit=12`, {
+      const res = await fetch(`/api/digest?hours=${encodeURIComponent(state.hours || 24)}&limit=24`, {
         signal: ctrl.signal,
       });
       const data = await res.json();
       if (seq !== _loadSeq) return;
       updateCounts(data.source_counts);
-      state.currentItems = data.items || [];
-      state.total = data.total ?? state.currentItems.length;
+      const allDigest = data.items || [];
+      state.currentItems = allDigest.slice(0, 12);
+      state.reserveItems = allDigest.slice(12);
+      state.total = state.currentItems.length;
+      state.unreadTotal = state.currentItems.filter((x) => !x.is_read).length;
       state.page = 1;
       state.totalPages = 1;
-      state.effectivePageSize = 12;
       state.digestWindowHours = data.window_hours || 24;
       renderCardsFromState();
+      autoTranslateVisibleUnread();
     } catch (err) {
       if (err && err.name === "AbortError") return;
       if (seq !== _loadSeq) return;
       state.currentItems = [];
+      state.reserveItems = [];
       state.total = 0;
+      state.unreadTotal = 0;
       grid.innerHTML = `<div class="empty-state">Error: ${esc(err.message)}</div>`;
       renderPagination(0, 1, 1, state.pageSize);
       updateTranslatePageButton();
@@ -640,32 +647,18 @@ async function loadItems() {
     return;
   }
 
-  if (!state.starredOnly && checked.length === 0) {
+  if (checked.length === 0) {
     state.currentItems = [];
+    state.reserveItems = [];
     state.total = 0;
+    state.unreadTotal = 0;
     state.totalPages = 1;
-    state.effectivePageSize = state.pageSize;
     renderCardsFromState();
     return;
   }
 
-  const pageSizeReq = state.unreadOnly ? 30 : state.pageSize;
-  const params = new URLSearchParams();
-  if (state.starredOnly) {
-    params.set("starred", "true");
-    params.set("source", "all");
-  } else {
-    params.set("source", checked.length === 5 ? "all" : checked.join(","));
-  }
-  params.set("category", state.category);
-  if (state.readyOnly) params.set("playability", "READY_NOW");
-  if (state.videoOnly) params.set("has_video", "true");
-  if (state.q) params.set("q", state.q);
-  params.set("sort", state.sort);
-  params.set("hours", String(state.hours));
-  params.set("page", String(state.page));
-  params.set("page_size", String(pageSizeReq));
-
+  const fetchSize = state.page === 1 ? 24 : state.pageSize;
+  const params = _buildFeedParams(state.page, fetchSize);
   const ctrl = new AbortController();
   _loadAbortCtrl = ctrl;
   try {
@@ -673,17 +666,27 @@ async function loadItems() {
     const data = await res.json();
     if (seq !== _loadSeq) return;
     updateCounts(data.source_counts);
-    state.currentItems = data.items || [];
-    state.total = data.total ?? state.currentItems.length;
+    const rows = data.items || [];
+    if (state.page === 1) {
+      state.currentItems = rows.slice(0, state.pageSize);
+      state.reserveItems = rows.slice(state.pageSize);
+    } else {
+      state.currentItems = rows;
+      state.reserveItems = [];
+    }
+    state.total = data.total ?? rows.length;
+    state.unreadTotal = data.unread_total ?? state.currentItems.filter((x) => !x.is_read).length;
     state.page = data.page || 1;
-    state.totalPages = data.total_pages || 1;
-    state.effectivePageSize = data.page_size || pageSizeReq;
+    state.totalPages = Math.max(1, Math.ceil(state.total / state.pageSize));
     renderCardsFromState();
+    autoTranslateVisibleUnread();
   } catch (err) {
     if (err && err.name === "AbortError") return;
     if (seq !== _loadSeq) return;
     state.currentItems = [];
+    state.reserveItems = [];
     state.total = 0;
+    state.unreadTotal = 0;
     grid.innerHTML = `<div class="empty-state">Error: ${esc(err.message)}</div>`;
     renderPagination(0, 1, 1, state.pageSize);
     updateTranslatePageButton();
@@ -918,9 +921,10 @@ function renderCard(it) {
     )}</button>`;
   }
 
-  const read = isItemRead(it.id);
+  const read = !!it.is_read;
   const fresh = isFreshItem(it);
-  const cardCls = `radar-card${read ? " is-read" : ""}${fresh ? " is-fresh" : ""}`;
+  const shelved = it.id === state.justShelvedId;
+  const cardCls = `radar-card${read ? " is-read" : ""}${fresh ? " is-fresh" : ""}${shelved ? " just-shelved" : ""}`;
   const freshHtml = fresh ? `<span class="fresh-pill">${esc(dict.freshPill)}</span>` : "";
 
   return `
@@ -937,9 +941,6 @@ function renderCard(it) {
           <button class="read-btn ${read ? "is-read" : ""}" data-read-id="${esc(it.id)}" type="button" title="${esc(
             dict.readTitle
           )}">${esc(read ? dict.readOn : dict.readOff)}</button>
-          <button class="star-btn ${it.starred ? "starred" : ""}" data-star-id="${esc(it.id)}" type="button">
-            ${esc(it.starred ? dict.starOn : dict.starOff)}
-          </button>
         </span>
       </div>
 
@@ -982,12 +983,11 @@ async function translateItemsByIds(ids, triggerBtn, opts = {}) {
   try {
     const d = await apiPost("/api/translate", { ids });
     const map = d.results || {};
-    for (const it of state.currentItems) {
+    for (const it of [...state.currentItems, ...state.reserveItems]) {
       if (map[it.id]) {
         it.zh_title = map[it.id].zh_title;
         it.zh_highlights = map[it.id].zh_highlights;
         it.zh_translated = 1;
-        // Show Chinese immediately on translated card even if user was in EN mode!
         state.cardModeOverrides[it.id] = "zh";
       }
     }
@@ -1009,18 +1009,6 @@ async function translateItemsByIds(ids, triggerBtn, opts = {}) {
   }
 }
 
-async function ensureHighValueTranslated() {
-  // Backend /api/scan already distills 'Daily Must-Read Top 12' + Jev >= 66 items.
-  // Only top up any remaining untranslated high-value items on the active view (never 100 low-score items).
-  const missing = state.currentItems
-    .filter((x) => !(x.zh_translated && x.zh_title) && (state.digestMode || (x.jev_evaluated && Number(x.jev_score) >= 66)))
-    .map((x) => x.id)
-    .slice(0, 12);
-  if (missing.length > 0) {
-    await translateItemsByIds(missing, null, { silent: true });
-  }
-}
-
 async function triggerScan() {
   const dict = t();
   const btn = document.getElementById("btn-scan");
@@ -1030,7 +1018,6 @@ async function triggerScan() {
     alert(state.uiLang === "en" ? "Please select at least 1 data source!" : "请至少勾选 1 个数据源！");
     return;
   }
-  const maxJudge = parseInt(document.getElementById("max-judge-select").value, 10) || 26;
   const hasAdmin = !!(getSavedAuth() && getSavedAuth().access_token);
 
   btn.disabled = true;
@@ -1038,14 +1025,14 @@ async function triggerScan() {
   log.textContent =
     state.uiLang === "en"
       ? hasAdmin
-        ? `Fetching ${checkedSources.length} source(s), scoring fairly by channel & distilling Top 12 + ≥66 items...`
+        ? `Fetching ${checkedSources.length} source(s), scoring fairly by channel & distilling top unread items...`
         : `Fetching ${checkedSources.length} source(s), rescuing hidden links & running official TypeSafe Jev...`
       : hasAdmin
-        ? `正在并发拉取 ${checkedSources.length} 个源头、各栏目均衡送审 Jev，并自动精炼「今日必读」与 ≥66 分干货...`
+        ? `正在并发拉取 ${checkedSources.length} 个源头、各栏目均衡打分，并自动将待看新帖提炼为中文...`
         : `正在并发拉取 ${checkedSources.length} 个源头、穿透评论区隐藏链接并调用官方 Jev 打分（未登录仅抓取不自动翻译）...`;
 
   try {
-    const d = await apiPost("/api/scan", { sources: checkedSources, max_judge: maxJudge });
+    const d = await apiPost("/api/scan", { sources: checkedSources, max_judge: 36 });
     state.lastScanNewIds = new Set(Array.isArray(d.new_ids) ? d.new_ids : []);
     const newJ = d.jev_judged_new ?? 0;
     const oldJ = d.jev_judged_backlog ?? 0;
@@ -1062,9 +1049,6 @@ async function triggerScan() {
     updateCounts(d.source_counts);
     state.page = 1;
     await loadItems();
-    if (hasAdmin || d.admin_auto_translated) {
-      await ensureHighValueTranslated();
-    }
   } catch (e) {
     log.textContent = state.uiLang === "en" ? `❌ Scan failed: ${e.message}` : `❌ 扫描出错: ${e.message}`;
   } finally {
@@ -1076,9 +1060,9 @@ async function triggerScan() {
 document.addEventListener("DOMContentLoaded", () => {
   try {
     localStorage.removeItem("ai_radar_admin_pwd");
+    localStorage.removeItem("ai_radar_read_ids");
   } catch (_) {}
   applyStaticI18n();
-  const starToggleBtn = document.getElementById("btn-starred-toggle");
 
   function syncActiveCategoryChip() {
     document.querySelectorAll("#category-chips .chip").forEach((b) => {
@@ -1089,10 +1073,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function exitSpecialModes() {
-    if (state.starredOnly) {
-      state.starredOnly = false;
-      starToggleBtn.classList.remove("active");
-    }
     if (state.digestMode) {
       state.digestMode = false;
       syncActiveCategoryChip();
@@ -1132,21 +1112,10 @@ document.addEventListener("DOMContentLoaded", () => {
     loadItems();
   });
 
-  starToggleBtn.addEventListener("click", () => {
-    state.starredOnly = !state.starredOnly;
-    starToggleBtn.classList.toggle("active", state.starredOnly);
-    if (state.starredOnly && state.digestMode) {
-      state.digestMode = false;
-      syncActiveCategoryChip();
-    }
-    state.page = 1;
-    loadItems();
-  });
-
   document.getElementById("btn-scan").addEventListener("click", triggerScan);
 
   document.getElementById("btn-translate-page").addEventListener("click", (e) => {
-    const ids = getVisibleItems()
+    const ids = state.currentItems
       .filter((x) => !(x.zh_translated && x.zh_title))
       .map((x) => x.id);
     translateItemsByIds(ids, e.currentTarget);
@@ -1159,10 +1128,6 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.scrollIntoView?.({ behavior: "smooth", inline: "center", block: "nearest" });
     if (btn.dataset.cat === "DIGEST") {
       state.digestMode = !state.digestMode;
-      if (state.digestMode && state.starredOnly) {
-        state.starredOnly = false;
-        starToggleBtn.classList.remove("active");
-      }
     } else {
       state.digestMode = false;
       state.category = btn.dataset.cat;
@@ -1180,12 +1145,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("chk-video-only").addEventListener("change", (e) => {
     state.videoOnly = e.target.checked;
-    state.page = 1;
-    loadItems();
-  });
-
-  document.getElementById("chk-unread-only")?.addEventListener("change", (e) => {
-    state.unreadOnly = e.target.checked;
     state.page = 1;
     loadItems();
   });
@@ -1233,55 +1192,60 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelector(".filter-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  // Card actions: single-card manual translate, raw/zh toggle, read state, outbound links, star
+  // Card actions: single-card manual translate, raw/zh toggle, '✓ 看过' sink & auto-shelve
   const cardsGrid = document.getElementById("cards-grid");
-  cardsGrid.addEventListener(
-    "play",
-    (e) => {
-      const cardEl = e.target.closest?.("[data-card-id]");
-      const cid = cardEl?.dataset.cardId;
-      if (cid && !isItemRead(cid)) {
-        setItemReadState(cid, true);
-        syncCardReadDom(cardEl, cid);
-      }
-    },
-    true
-  );
-  cardsGrid.addEventListener(
-    "toggle",
-    (e) => {
-      if (e.target.matches?.("details.raw-details") && e.target.open) {
-        const cardEl = e.target.closest("[data-card-id]");
-        const cid = cardEl?.dataset.cardId;
-        if (cid && !isItemRead(cid)) {
-          setItemReadState(cid, true);
-          syncCardReadDom(cardEl, cid);
-        }
-      }
-    },
-    true
-  );
   cardsGrid.addEventListener("click", async (e) => {
-    const outLink = e.target.closest("a.link-btn");
-    if (outLink) {
-      const cardEl = outLink.closest("[data-card-id]");
-      const cid = cardEl?.dataset.cardId;
-      if (cid && !isItemRead(cid)) {
-        setItemReadState(cid, true);
-        syncCardReadDom(cardEl, cid);
-      }
-      return;
-    }
-
     const readBtn = e.target.closest("[data-read-id]");
     if (readBtn) {
       const cid = readBtn.dataset.readId;
-      const nextRead = !isItemRead(cid);
-      setItemReadState(cid, nextRead);
-      if (state.unreadOnly && nextRead) {
-        renderCardsFromState();
-      } else {
-        syncCardReadDom(readBtn.closest("[data-card-id]"), cid);
+      const target = state.currentItems.find((x) => x.id === cid);
+      if (!target) return;
+      const nextRead = !target.is_read;
+      readBtn.disabled = true;
+      try {
+        const d = await apiPost("/api/read", { id: cid, is_read: nextRead });
+        if (!d.ok) {
+          readBtn.disabled = false;
+          return;
+        }
+        if (nextRead) {
+          const cardEl = readBtn.closest("[data-card-id]");
+          if (cardEl) {
+            cardEl.classList.add("is-sinking");
+            await new Promise((r) => setTimeout(r, 165));
+          }
+          state.currentItems = state.currentItems.filter((x) => x.id !== cid);
+          state.lastScanNewIds.delete(cid);
+          state.unreadTotal = Math.max(0, state.unreadTotal - 1);
+
+          // Auto-shelve next fresh item from reserve queue into the vacant slot
+          const existingIds = new Set(state.currentItems.map((x) => x.id));
+          while (state.reserveItems.length > 0) {
+            const nextIt = state.reserveItems.shift();
+            if (nextIt && nextIt.id && nextIt.id !== cid && !existingIds.has(nextIt.id)) {
+              state.currentItems.push(nextIt);
+              state.justShelvedId = nextIt.id;
+              break;
+            }
+          }
+          if (state.digestMode) {
+            state.currentItems.forEach((it, idx) => {
+              it.digest_rank = idx + 1;
+            });
+          }
+          renderCardsFromState();
+          autoTranslateVisibleUnread();
+          if (state.reserveItems.length <= 4 && state.total > state.currentItems.length) {
+            refillReserveQueue();
+          }
+        } else {
+          // Undo '已看过' from the bottom section -> reload so it returns cleanly to the unread top
+          await loadItems();
+        }
+      } catch (err) {
+        readBtn.disabled = false;
+        const log = document.getElementById("scan-log");
+        if (log) log.textContent = `❌ ${err.message}`;
       }
       return;
     }
@@ -1298,24 +1262,6 @@ document.addEventListener("DOMContentLoaded", () => {
       state.cardModeOverrides[cid] = toggleBtn.dataset.targetMode;
       renderCardsFromState();
       return;
-    }
-
-    const btn = e.target.closest("[data-star-id]");
-    if (!btn) return;
-    const id = btn.dataset.starId;
-    try {
-      const d = await apiPost("/api/star", { id });
-      if (d.ok) {
-        const target = state.currentItems.find((x) => x.id === id);
-        if (target) target.starred = d.starred ? 1 : 0;
-        const dict = t();
-        btn.classList.toggle("starred", !!d.starred);
-        btn.textContent = d.starred ? dict.starOn : dict.starOff;
-        loadStatus();
-      }
-    } catch (err) {
-      const log = document.getElementById("scan-log");
-      if (log) log.textContent = `❌ ${err.message}`;
     }
   });
 

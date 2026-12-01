@@ -13,7 +13,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2322d3ee'/%3E%3Cstop offset='100%25' stop-color='%233b82f6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-family='-apple-system,BlinkMacSystemFont,sans-serif' font-size='36' font-weight='800' fill='%23041019'%3ER%3C/text%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png" />
   <link rel="manifest" href="/static/manifest.webmanifest" />
-  <link rel="stylesheet" href="/static/css/style.css?v=15" />
+  <link rel="stylesheet" href="/static/css/style.css?v=16" />
 </head>
 <body>
   <div class="app-shell">
@@ -66,23 +66,15 @@
             <span data-i18n="srcHn">🟧 HN 深度文 & 手搓</span>
             <em id="cnt-hackernews">0</em>
           </label>
-          <button class="tab" id="btn-starred-toggle" type="button">
-            <span data-i18n="btnStarred">⭐ 收藏夹</span> (<span id="cnt-starred">0</span>)
-          </button>
         </div>
       </div>
 
       <div class="scan-action-row">
         <div class="scan-controls">
           <button class="btn-scan" id="btn-scan" type="button" data-i18n="btnScan">⚡ 立即扫描已勾选源</button>
-          <select id="max-judge-select">
-            <option value="18" data-i18n="optJudge18">Jev 精判 Top 18 条</option>
-            <option value="26" selected data-i18n="optJudge26">Jev 精判 Top 26 条</option>
-            <option value="40" data-i18n="optJudge40">Jev 精判 Top 40 条</option>
-          </select>
           <button class="btn-translate-page" id="btn-translate-page" type="button">🌐 翻译本页未翻项</button>
         </div>
-        <div class="scan-log" id="scan-log" data-i18n="scanHint">勾选上方数据源实时过滤列表；管理员登录态下扫描会自动按赛道提炼 ≥70 分中文干货（未登录仅抓取与打分）</div>
+        <div class="scan-log" id="scan-log" data-i18n="scanHint">勾选上方数据源实时过滤列表；点卡片右上角「✓ 看过」即沉到底部并自动补上新帖</div>
       </div>
     </section>
 
@@ -109,10 +101,6 @@
           <label class="mini-check">
             <input type="checkbox" id="chk-video-only" />
             <span data-i18n="chkVideo">🎬 只看带演示视频</span>
-          </label>
-          <label class="mini-check">
-            <input type="checkbox" id="chk-unread-only" />
-            <span data-i18n="chkUnread">👁 只看未读</span>
           </label>
         </div>
         <select id="time-select">
@@ -169,6 +157,6 @@
     </div>
   </div>
 
-  <script src="/static/js/app.js?v=24"></script>
+  <script src="/static/js/app.js?v=25"></script>
 </body>
 </html>

@@ -84,6 +84,9 @@ class SupabaseRadarStore:
                     out[jcol] = default
             elif val is None:
                 out[jcol] = default
+        m = out.get("metrics") if isinstance(out.get("metrics"), dict) else {}
+        out["is_read"] = 1 if m.get("is_read") else 0
+        out["read_at"] = int(m.get("read_at") or 0)
         return out
 
     def sync_runtime_settings(self, force: bool = False) -> Dict[str, str]:
@@ -430,6 +433,52 @@ class SupabaseRadarStore:
         resp.raise_for_status()
         return new_val
 
+    def set_read_state(self, item_id: str, is_read: Optional[bool] = None) -> Optional[int]:
+        rows = self.get_items_by_ids([item_id])
+        if not rows:
+            return None
+        cur_metrics = dict(rows[0].get("metrics") or {})
+        cur_read = 1 if cur_metrics.get("is_read") else 0
+        new_val = (1 if is_read else 0) if is_read is not None else (0 if cur_read else 1)
+        cur_metrics["is_read"] = new_val
+        cur_metrics["read_at"] = int(time.time()) if new_val else 0
+        resp = self._get_client().patch(
+            self._rest_url("radar_items"),
+            params={"id": f"eq.{item_id}"},
+            headers=self._headers({"Prefer": "return=minimal"}),
+            json={"metrics": cur_metrics},
+        )
+        resp.raise_for_status()
+        return new_val
+
+    @staticmethod
+    def _feed_combo_score(r: Dict[str, Any], now_ts: int) -> float:
+        """
+        Unified quality + freshness score without the artificial `jev_evaluated desc` wall:
+        - Strong unjudged discoveries compete fairly with judged items right away.
+        - Newly scanned items get a freshness boost; >10h old items gently step back.
+        """
+        sig = float(r.get("signal_score") or 0.0)
+        if r.get("jev_evaluated"):
+            j = float(r.get("jev_score") or 0.0)
+            hype = float(r.get("jev_hype_prob") or 0.0)
+            play = r.get("jev_playability") or ""
+            play_adj = 6.0 if play == "READY_NOW" else (-10.0 if play == "WAITLIST_HYPE" else 0.0)
+            base = j * 0.58 + sig * 0.42 + play_adj - max(0.0, (hype - 45.0) * 0.35)
+            if j < 55.0:
+                base -= 10.0
+        else:
+            base = sig * 0.90
+
+        disc_at = int(r.get("discovered_at") or now_ts)
+        disc_age_h = max(0.0, (now_ts - disc_at) / 3600.0)
+        fresh_boost = max(0.0, (4.0 - disc_age_h) * 2.8)
+
+        created_ts = int(r.get("created_at_ts") or disc_at)
+        created_age_h = max(0.0, (now_ts - created_ts) / 3600.0)
+        age_decay = min(14.0, max(0.0, created_age_h - 10.0) * 0.8)
+        return base + fresh_boost - age_decay
+
     def query_items(
         self,
         source: str = "all",
@@ -439,33 +488,150 @@ class SupabaseRadarStore:
         starred_only: bool = False,
         include_noise: bool = False,
         q: str = "",
-        sort: str = "score",
+        sort: str = "combo",
         hours: int = 0,
         page: int = 1,
         page_size: int = 10,
+        sink_read: bool = True,
     ) -> Dict[str, Any]:
-        resp = self._get_client().post(
-            self._rest_url("rpc/radar_query_items"),
+        now_ts = int(time.time())
+        min_sig = float(settings.JEV_MIN_SIGNAL)
+        cutoff = (now_ts - int(hours) * 3600) if (hours and int(hours) > 0 and not starred_only) else 0
+
+        params: Dict[str, str] = {
+            "select": "*",
+            "order": "discovered_at.desc,signal_score.desc",
+            "limit": "950",
+        }
+        if cutoff > 0:
+            params["created_at_ts"] = f"gte.{cutoff}"
+        if starred_only:
+            params["starred"] = "eq.1"
+        elif not include_noise:
+            params["jev_category"] = "neq.NOISE"
+
+        resp = self._get_client().get(
+            self._rest_url("radar_items"),
+            params=params,
             headers=self._headers(),
-            json={
-                "p_source": source or "all",
-                "p_category": category or "all",
-                "p_playability": playability or "all",
-                "p_has_video": bool(has_video),
-                "p_starred_only": bool(starred_only),
-                "p_include_noise": bool(include_noise),
-                "p_q": q or "",
-                "p_sort": sort or "score",
-                "p_hours": int(hours or 0),
-                "p_page": int(page or 1),
-                "p_page_size": int(page_size or 10),
-                "p_min_signal": float(settings.JEV_MIN_SIGNAL),
-            },
         )
         resp.raise_for_status()
-        data = resp.json() or {}
-        data["items"] = [self._normalize_row(r) for r in (data.get("items") or [])]
-        return data
+        raw_rows = [self._normalize_row(r) for r in (resp.json() or [])]
+
+        # 1. Base visibility filter + per-source counts across the active time window
+        window_visible: List[Dict[str, Any]] = []
+        src_counts: Dict[str, int] = {
+            "x": 0,
+            "huggingface": 0,
+            "github": 0,
+            "reddit": 0,
+            "hackernews": 0,
+            "starred": 0,
+            "unread": 0,
+        }
+        for r in raw_rows:
+            iid = str(r.get("id") or "")
+            if iid.startswith("hf:dataset:"):
+                continue
+            if not include_noise and not starred_only:
+                if r.get("jev_category") == "NOISE":
+                    continue
+                if r.get("jev_evaluated") and float(r.get("jev_hype_prob") or 0.0) >= 75.0:
+                    continue
+                if not r.get("jev_evaluated") and float(r.get("signal_score") or 0.0) < min_sig:
+                    continue
+            window_visible.append(r)
+            plat = "x" if r.get("source") in ("x_home", "x_search", "x") else str(r.get("source") or "")
+            if plat in src_counts:
+                src_counts[plat] += 1
+            if r.get("starred"):
+                src_counts["starred"] += 1
+            if not r.get("is_read"):
+                src_counts["unread"] += 1
+
+        # 2. Active user filters
+        allowed_sources: Set[str] = set()
+        if source and source != "all":
+            for tok in source.split(","):
+                t_clean = tok.strip()
+                if t_clean == "x":
+                    allowed_sources.update(("x", "x_home", "x_search"))
+                elif t_clean:
+                    allowed_sources.add(t_clean)
+
+        q_lower = (q or "").strip().lower()
+        filtered: List[Dict[str, Any]] = []
+        for r in window_visible:
+            if allowed_sources and r.get("source") not in allowed_sources:
+                continue
+            if category and category != "all" and r.get("jev_category") != category:
+                continue
+            if playability and playability != "all" and r.get("jev_playability") != playability:
+                continue
+            if has_video and not r.get("video_url"):
+                continue
+            if starred_only and not r.get("starred"):
+                continue
+            if sort == "rising":
+                if float(r.get("rising_score") or 0.0) <= 0 or int(r.get("growth_updated_at") or 0) < now_ts - 48 * 3600:
+                    continue
+            if q_lower:
+                haystack = " ".join(
+                    (
+                        str(r.get("zh_title") or ""),
+                        str(r.get("raw_title") or ""),
+                        str(r.get("raw_text") or ""),
+                        " ".join(str(x) for x in (r.get("zh_highlights") or [])),
+                        str(r.get("author_handle") or ""),
+                    )
+                ).lower()
+                if q_lower not in haystack:
+                    continue
+            filtered.append(r)
+
+        unread_filtered = sum(1 for r in filtered if not r.get("is_read"))
+
+        # 3. Sort: Unread ALWAYS first (`is_read == 0`), Read (`is_read == 1`) sunk to the bottom!
+        def _sort_key(r: Dict[str, Any]) -> Tuple[Any, ...]:
+            read_flag = (1 if r.get("is_read") else 0) if (sink_read and not starred_only) else 0
+            if read_flag == 1:
+                return (1, -int(r.get("read_at") or 0), -float(r.get("signal_score") or 0.0))
+
+            if sort == "rising":
+                return (0, -float(r.get("rising_score") or 0.0), -float(r.get("growth_per_hour") or 0.0))
+            if sort == "latest":
+                return (0, -int(r.get("created_at_ts") or 0), -float(r.get("jev_score") or 0.0))
+            if sort == "views":
+                views = int((r.get("metrics") or {}).get("views") or 0)
+                return (0, -views, -float(r.get("signal_score") or 0.0), -float(r.get("jev_score") or 0.0))
+            if sort == "bookmarks":
+                return (0, -float(r.get("signal_score") or 0.0), -float(r.get("jev_score") or 0.0))
+            if sort == "score":
+                return (
+                    0,
+                    -int(r.get("jev_evaluated") or 0),
+                    -float(r.get("jev_score") or 0.0),
+                    -float(r.get("signal_score") or 0.0),
+                )
+            return (0, -self._feed_combo_score(r, now_ts), -int(r.get("created_at_ts") or 0))
+
+        filtered.sort(key=_sort_key)
+
+        safe_page_size = max(1, min(100, int(page_size or 10)))
+        total = len(filtered)
+        total_pages = max(1, (total + safe_page_size - 1) // safe_page_size)
+        safe_page = min(max(1, int(page or 1)), total_pages)
+        offset = (safe_page - 1) * safe_page_size
+
+        return {
+            "items": filtered[offset : offset + safe_page_size],
+            "total": total,
+            "unread_total": unread_filtered,
+            "page": safe_page,
+            "page_size": safe_page_size,
+            "total_pages": total_pages,
+            "source_counts": src_counts,
+        }
 
 
 supabase_store = SupabaseRadarStore()

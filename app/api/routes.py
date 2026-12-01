@@ -174,12 +174,17 @@ class ScanRequest(BaseModel):
     sources: List[str] = Field(
         default_factory=lambda: ["x", "huggingface", "github", "reddit", "hackernews"]
     )
-    max_judge: int = Field(default=26, ge=5, le=50)
+    max_judge: int = Field(default=36, ge=5, le=60)
     translate_model: Optional[str] = None
 
 
 class StarRequest(BaseModel):
     id: str
+
+
+class ReadRequest(BaseModel):
+    id: str
+    is_read: Optional[bool] = None
 
 
 class TranslateRequest(BaseModel):
@@ -332,18 +337,19 @@ def _curate_digest_items(pool: List[Dict[str, Any]], safe_limit: int = 12) -> Li
             continue
         rk = _digest_rank_score(it)
         if rk > 0:
-            scored.append((rk, it))
-    scored.sort(key=lambda pair: pair[0], reverse=True)
+            scored.append((1 if it.get("is_read") else 0, -rk, rk, it))
+    # Unread items always curate ahead of already-seen items so clicking '看过' shelves fresh replacements!
+    scored.sort(key=lambda tup: (tup[0], tup[1]))
 
     selected: List[Dict[str, Any]] = []
     seen_ckey: set[str] = set()
     plat_counts: Dict[str, int] = {}
     author_counts: Dict[str, int] = {}
 
-    # Pass 1: strict platform diversity (max 3 per platform, max 1 per author)
+    # Pass 1: strict platform diversity (max 3 per platform, max 1 per author) on unread items first
     # Pass 2: relax platform cap to 5 if needed to fill `safe_limit`
     for max_per_plat in (3, 5):
-        for rk, it in scored:
+        for _, _, rk, it in scored:
             if len(selected) >= safe_limit:
                 break
             ckey = it.get("canonical_key") or it.get("id")
@@ -366,8 +372,8 @@ def _curate_digest_items(pool: List[Dict[str, Any]], safe_limit: int = 12) -> Li
         if len(selected) >= safe_limit:
             break
 
-    # Order strictly #1 -> #12 by composite value so the 2/3-column grid is 100% gapless.
-    selected.sort(key=lambda x: -x.get("digest_rank_score", 0))
+    # Unread items lead #1..#K ordered by composite value; read items (if any needed) sit at bottom.
+    selected.sort(key=lambda x: (1 if x.get("is_read") else 0, -x.get("digest_rank_score", 0)))
     for idx, it in enumerate(selected, start=1):
         it["digest_rank"] = idx
     return selected
@@ -379,24 +385,26 @@ async def daily_digest(hours: int = 24, limit: int = 12) -> Dict[str, Any]:
     Curates a cross-source, deduplicated 'Daily Must-Read Top 12' briefing from the past 24h
     (widening to 48h automatically if fewer than `limit` items exist in 24h).
     """
-    safe_limit = max(6, min(20, int(limit or 12)))
+    safe_limit = max(6, min(30, int(limit or 12)))
     used_hours = max(12, int(hours or 24))
     data = await asyncio.to_thread(
-        radar_db.query_items, source="all", sort="combo", hours=used_hours, page=1, page_size=90
+        radar_db.query_items, source="all", sort="combo", hours=used_hours, page=1, page_size=100
     )
     pool = list(data.get("items") or [])
     if len(pool) < safe_limit and used_hours < 48:
         used_hours = 48
         data = await asyncio.to_thread(
-            radar_db.query_items, source="all", sort="combo", hours=used_hours, page=1, page_size=90
+            radar_db.query_items, source="all", sort="combo", hours=used_hours, page=1, page_size=100
         )
         pool = list(data.get("items") or [])
 
     selected = _curate_digest_items(pool, safe_limit)
+    unread_in_digest = sum(1 for x in selected if not x.get("is_read"))
     return {
         "ok": True,
         "items": selected,
         "total": len(selected),
+        "unread_total": unread_in_digest,
         "page": 1,
         "page_size": safe_limit,
         "total_pages": 1,
@@ -513,29 +521,24 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
         radar_db.query_items, source="all", sort="combo", hours=24, page=1, page_size=90
     )
     if is_admin and (time.time() - t0) < 44.0:
-        # 1) Ensure every untranslated item in 'Daily Must-Read Top 12' gets Chinese distillation first
-        digest_top = _curate_digest_items(list(digest_view.get("items") or []), 12)
-        untrans_digest = [it for it in digest_top if not (it.get("zh_translated") and it.get("zh_title"))]
+        # 1) Ensure every untranslated unread item in 'Daily Must-Read Top 12' + top feed gets Chinese distillation
+        pool_24 = list(digest_view.get("items") or [])
+        digest_top = _curate_digest_items(pool_24, 12)
+        untrans_digest = [
+            it for it in digest_top if not it.get("is_read") and not (it.get("zh_translated") and it.get("zh_title"))
+        ]
         seen_tr_ids = {it["id"] for it in untrans_digest if it.get("id")}
 
-        # 2) Fill remaining budget (up to 18 items) with high-value Jev >= 66 items
-        fresh_high_ids = [
-            iid
-            for iid, r in official.items()
-            if r.category != "NOISE" and r.hype_prob < 72.0 and r.score >= 66.0
-        ]
-        extra_high = await asyncio.to_thread(
-            radar_db.get_untranslated_approved,
-            limit=18,
-            preferred_sources=list(enabled),
-            min_jev_score=66.0,
-            priority_ids=fresh_high_ids,
-        )
         to_translate = list(untrans_digest)
-        for it in extra_high:
-            if len(to_translate) >= 18:
+        for it in pool_24:
+            if len(to_translate) >= 24:
                 break
-            if it.get("id") and it["id"] not in seen_tr_ids:
+            if (
+                it.get("id")
+                and it["id"] not in seen_tr_ids
+                and not it.get("is_read")
+                and not (it.get("zh_translated") and it.get("zh_title"))
+            ):
                 seen_tr_ids.add(it["id"])
                 to_translate.append(it)
 
@@ -584,9 +587,17 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
 @router.post("/star")
 async def toggle_star_item(req: StarRequest) -> Dict[str, Any]:
     if is_supabase_enabled() and not has_write_privilege_in_context():
-        raise HTTPException(status_code=401, detail="AUTH_REQUIRED: 请先登录管理员账号再收藏")
+        raise HTTPException(status_code=401, detail="AUTH_REQUIRED: 请先登录管理员账号")
     new_state = await asyncio.to_thread(radar_db.toggle_star, req.id)
     return {"ok": new_state is not None, "id": req.id, "starred": new_state}
+
+
+@router.post("/read")
+async def set_item_read_state(req: ReadRequest) -> Dict[str, Any]:
+    if is_supabase_enabled() and not has_write_privilege_in_context():
+        raise HTTPException(status_code=401, detail="AUTH_REQUIRED: 请先登录管理员账号")
+    new_state = await asyncio.to_thread(radar_db.set_read_state, req.id, req.is_read)
+    return {"ok": new_state is not None, "id": req.id, "is_read": new_state}
 
 
 @router.post("/translate", dependencies=[Depends(_require_translate_auth)])

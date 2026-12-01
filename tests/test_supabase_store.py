@@ -1,3 +1,4 @@
+import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -36,12 +37,80 @@ class StorePayloadTests(unittest.TestCase):
         self.assertEqual(body["p_max_age_hours"], store_mod.settings.JEV_MAX_AGE_HOURS)
         self.assertEqual(body["p_priority_ids"], ["n1"])
 
-    def test_query_items_sends_min_signal(self):
-        self.client.post.return_value.json.return_value = {"items": [], "source_counts": {}}
-        self.store.query_items(sort="rising")
-        body = self.client.post.call_args.kwargs["json"]
-        self.assertEqual(body["p_sort"], "rising")
-        self.assertEqual(body["p_min_signal"], store_mod.settings.JEV_MIN_SIGNAL)
+    def test_query_items_sinks_read_and_breaks_unjudged_wall(self):
+        now = int(time.time())
+        rows = [
+            {
+                "id": "old:read_high",
+                "source": "github",
+                "jev_evaluated": 1,
+                "jev_score": 92.0,
+                "jev_hype_prob": 5.0,
+                "jev_category": "AGENT_TOOL",
+                "jev_playability": "READY_NOW",
+                "signal_score": 85.0,
+                "created_at_ts": now - 3600,
+                "discovered_at": now - 3600,
+                "metrics": {"stars": 5000, "is_read": 1, "read_at": now - 60},
+            },
+            {
+                "id": "old:mediocre_judged",
+                "source": "x_home",
+                "jev_evaluated": 1,
+                "jev_score": 45.0,
+                "jev_hype_prob": 20.0,
+                "jev_category": "WILD_PROJECT",
+                "jev_playability": "DEMO_PAPER",
+                "signal_score": 58.0,
+                "created_at_ts": now - 16 * 3600,
+                "discovered_at": now - 16 * 3600,
+                "metrics": {"likes": 30},
+            },
+            {
+                "id": "new:fresh_unjudged",
+                "source": "github",
+                "jev_evaluated": 0,
+                "jev_score": 0.0,
+                "jev_hype_prob": 0.0,
+                "jev_category": "PENDING",
+                "jev_playability": "PENDING",
+                "signal_score": 74.0,
+                "created_at_ts": now - 1800,
+                "discovered_at": now - 600,
+                "metrics": {"stars": 300},
+            },
+            {
+                "id": "noise:low_sig",
+                "source": "x_home",
+                "jev_evaluated": 0,
+                "jev_score": 0.0,
+                "jev_hype_prob": 0.0,
+                "jev_category": "PENDING",
+                "jev_playability": "PENDING",
+                "signal_score": 40.0,
+                "created_at_ts": now - 600,
+                "discovered_at": now - 600,
+                "metrics": {},
+            },
+        ]
+        self.client.get.return_value.json.return_value = rows
+        out = self.store.query_items(sort="combo", hours=24, page=1, page_size=10)
+        ids = [x["id"] for x in out["items"]]
+        # Low-signal noise hidden; fresh unjudged beats old mediocre judged; read high-score sinks to the very end
+        self.assertEqual(ids, ["new:fresh_unjudged", "old:mediocre_judged", "old:read_high"])
+        self.assertEqual(out["unread_total"], 2)
+
+    def test_set_read_state_preserves_existing_metrics(self):
+        self.client.get.return_value.json.return_value = [
+            {"id": "gh:org/repo", "metrics": {"stars": 1200, "forks": 40}}
+        ]
+        val = self.store.set_read_state("gh:org/repo", True)
+        self.assertEqual(val, 1)
+        patched = self.client.patch.call_args.kwargs["json"]["metrics"]
+        self.assertEqual(patched["stars"], 1200)
+        self.assertEqual(patched["forks"], 40)
+        self.assertEqual(patched["is_read"], 1)
+        self.assertGreater(patched["read_at"], 0)
 
     def test_subchannel_round_robin_prevents_hf_models_starving_papers_and_spaces(self):
         # 20 high-download HF models (signal 78) + 3 HF Daily Papers (signal 61) + 2 HF Spaces (signal 59) + 2 GH Monthly
