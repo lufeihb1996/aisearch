@@ -103,6 +103,22 @@ class JevBatchSourceTests(unittest.TestCase):
             res = asyncio.run(JevJudgeService().evaluate_batch([dict(ITEM)], prepare=prepare))
         self.assertEqual(res["gh:a/b"].source, OFFICIAL)
 
+    def test_budget_sec_preserves_completed_scores_and_cancels_stragglers(self):
+        class SlowMixedClient(FakeClient):
+            async def system_one(self, state, questions):
+                if state["title"] == "slow":
+                    await asyncio.sleep(5.0)
+                return _answers(3, 0.1)
+
+        fast_item = dict(ITEM, id="gh:a/fast", raw_title="fast")
+        slow_item = dict(ITEM, id="gh:a/slow", raw_title="slow")
+        with patch.object(judge_mod, "get_typesafe_api_key", return_value="k"), \
+             patch.object(judge_mod, "AsyncTypeSafeClient", return_value=SlowMixedClient()):
+            res = asyncio.run(JevJudgeService().evaluate_batch([fast_item, slow_item], budget_sec=0.12))
+        self.assertIn("gh:a/fast", res)
+        self.assertEqual(res["gh:a/fast"].source, OFFICIAL)
+        self.assertNotIn("gh:a/slow", res)
+
 
 if __name__ == "__main__":
     unittest.main()

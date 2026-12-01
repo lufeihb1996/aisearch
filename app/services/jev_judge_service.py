@@ -166,6 +166,7 @@ class JevJudgeService:
         self,
         items: List[Dict[str, Any]],
         prepare: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
+        budget_sec: Optional[float] = None,
     ) -> Dict[str, JevResult]:
         """
         Returns {item_id: JevResult}. Keyword-fallback results are tagged HEURISTIC so the
@@ -173,6 +174,8 @@ class JevJudgeService:
 
         `prepare(item)` (optional) runs per item right before it is judged, e.g. to attach a
         README excerpt, so each item is scored as soon as its own evidence arrives.
+        If `budget_sec` is set and expires before all items finish, pending tasks are cancelled
+        and all already-completed official scores are returned intact.
         """
         if not items:
             return {}
@@ -196,14 +199,31 @@ class JevJudgeService:
                             try:
                                 values = await asyncio.wait_for(
                                     self._evaluate_single_with_official_jev(client, it),
-                                    timeout=11.0,
+                                    timeout=10.0,
                                 )
                                 results[it["id"]] = JevResult(*values, source=OFFICIAL)
+                            except asyncio.CancelledError:
+                                raise
                             except Exception as e:
                                 logger.warning(f"Official Jev item eval fallback ({it['id']}): {e}")
                                 results[it["id"]] = _fallback(it)
 
-                    await asyncio.gather(*[_worker(it) for it in items])
+                    worker_tasks = [asyncio.create_task(_worker(it)) for it in items]
+                    if budget_sec is not None and budget_sec > 0:
+                        done, pending = await asyncio.wait(worker_tasks, timeout=budget_sec)
+                        for p in pending:
+                            p.cancel()
+                        if pending:
+                            await asyncio.gather(*pending, return_exceptions=True)
+                            logger.info(
+                                "Jev batch hit %.1fs budget: saved %d/%d items",
+                                budget_sec,
+                                len(results),
+                                len(items),
+                            )
+                        _ = done
+                    else:
+                        await asyncio.gather(*worker_tasks)
                 return results
             except Exception as e:
                 logger.error(f"Official TypeSafe client batch error: {e}")
@@ -219,7 +239,10 @@ class JevJudgeService:
         return cjk >= 10
 
     async def translate_and_distill_batch(
-        self, items: List[Dict[str, Any]], model_override: str = ""
+        self,
+        items: List[Dict[str, Any]],
+        model_override: str = "",
+        budget_sec: Optional[float] = None,
     ) -> Dict[str, Tuple[str, List[str]]]:
         """
         Distills surviving items (whether English, Arabic, Japanese, or Chinese) into:
@@ -301,7 +324,21 @@ class JevJudgeService:
                         logger.warning(f"OpenRouter Chinese digest warning: {e}")
 
             client = self._get_openrouter_client(proxy)
-            await asyncio.gather(*[_translate_chunk(client, c) for c in chunks])
+            chunk_tasks = [asyncio.create_task(_translate_chunk(client, c)) for c in chunks]
+            if budget_sec is not None and budget_sec > 0:
+                _, pending = await asyncio.wait(chunk_tasks, timeout=budget_sec)
+                for p in pending:
+                    p.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
+                    logger.info(
+                        "Translation batch hit %.1fs budget: saved %d/%d items",
+                        budget_sec,
+                        len(out),
+                        len(items),
+                    )
+            else:
+                await asyncio.gather(*chunk_tasks)
 
         # Only return items actually translated (or already Chinese) so failed API calls retry next scan instead of locking English!
         for it in items:

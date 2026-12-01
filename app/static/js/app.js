@@ -48,7 +48,7 @@ const I18N = {
     lblAuthPass: "密码",
     btnLogin: "登录",
     btnSignInTop: "🔑 登录",
-    btnSignedInFmt: (u) => `👤 ${u} (退出)`,
+    btnSignedInFmt: (u) => `👤 ${u}`,
     noSourceEmpty: "未勾选任何数据源 — 请在上方勾选至少 1 个源头（如 📦 GitHub 日榜/月榜）即可立即显示对应项目。",
     noItemsEmpty: "当前筛选下暂无条目 — 点击上方「⚡ 立即扫描已勾选源」一键抓取并由 Jev 判分入库！",
     zeroItems: "0 个精选项目",
@@ -152,7 +152,7 @@ const I18N = {
     lblAuthPass: "Password",
     btnLogin: "Sign In",
     btnSignInTop: "🔑 Sign In",
-    btnSignedInFmt: (u) => `👤 ${u} (Sign Out)`,
+    btnSignedInFmt: (u) => `👤 ${u}`,
     noSourceEmpty: "No sources selected — check at least 1 source above (e.g. 📦 GitHub Surging Repos) to display items.",
     noItemsEmpty: "No items match current filters — click '⚡ Scan Selected Sources' above to fetch & score fresh projects!",
     zeroItems: "0 items",
@@ -351,8 +351,10 @@ function renderAuthButton() {
   const sess = getSavedAuth();
   if (sess && sess.username) {
     btn.textContent = dict.btnSignedInFmt(sess.username);
+    btn.title = state.uiLang === "en" ? `Signed in as ${sess.username} (click to sign out)` : `已登录 ${sess.username}（点击退出）`;
   } else {
     btn.textContent = dict.btnSignInTop;
+    btn.title = "";
   }
 }
 
@@ -420,7 +422,15 @@ async function apiPost(url, bodyObj, timeoutMs = 65000) {
   }
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`HTTP ${res.status}: ${errText.slice(0, 120)}`);
+    const trimmed = (errText || "").trim();
+    if (res.status === 504 || res.status === 502 || res.status === 503 || /^<!doctype|^<html/i.test(trimmed)) {
+      throw new Error(
+        state.uiLang === "en"
+          ? `Server gateway timeout (HTTP ${res.status}). Try again in a moment.`
+          : `云端响应超时 (HTTP ${res.status})，请稍候重试`
+      );
+    }
+    throw new Error(`HTTP ${res.status}: ${trimmed.slice(0, 120)}`);
   }
   return res.json();
 }

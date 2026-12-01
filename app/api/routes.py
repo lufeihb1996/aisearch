@@ -628,42 +628,69 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=401, detail="AUTH_REQUIRED: 请先登录管理员账号再执行扫描")
 
     t_start = time.time()
+    # Stay safely under Vercel's 60s maxDuration (leave ~14s headroom for response & cold starts).
+    hard_deadline = t_start + (46.0 if IS_VERCEL else 85.0)
+    source_timeout = 16.0 if IS_VERCEL else 26.0
     timings: Dict[str, float] = {}
     _last = [t_start]
+
+    def _remaining() -> float:
+        return max(0.0, hard_deadline - time.time())
 
     def _mark(name: str) -> None:
         now = time.time()
         timings[name] = round(now - _last[0], 2)
         _last[0] = now
 
+    async def _bounded(coro: Any, timeout_sec: float, label: str, fallback: Any) -> Any:
+        try:
+            return await asyncio.wait_for(coro, timeout=max(1.0, timeout_sec))
+        except asyncio.TimeoutError:
+            logger.warning("scan step %s timed out after %.1fs", label, timeout_sec)
+            return fallback
+        except Exception as exc:
+            logger.warning("scan step %s failed: %s", label, type(exc).__name__)
+            return fallback
+
     enabled = set(req.sources or [])
     tasks: Dict[str, Any] = {}
 
-    # 1) Public sources need no keys: start them immediately.
+    # 1) Public sources need no keys: start them immediately (each bounded so one slow API never blocks all).
     if "huggingface" in enabled:
-        tasks["huggingface"] = asyncio.create_task(external_ingestors.fetch_huggingface_trending(limit=26))
+        tasks["huggingface"] = asyncio.create_task(
+            _bounded(external_ingestors.fetch_huggingface_trending(limit=26), source_timeout, "huggingface", [])
+        )
     if "github" in enabled:
-        tasks["github"] = asyncio.create_task(external_ingestors.fetch_github_surging_repos(days=7, limit=28))
+        tasks["github"] = asyncio.create_task(
+            _bounded(external_ingestors.fetch_github_surging_repos(days=7, limit=28), source_timeout, "github", [])
+        )
     if "reddit" in enabled:
-        tasks["reddit"] = asyncio.create_task(external_ingestors.fetch_reddit_communities())
+        tasks["reddit"] = asyncio.create_task(
+            _bounded(external_ingestors.fetch_reddit_communities(), source_timeout, "reddit", [])
+        )
     if "hackernews" in enabled:
-        tasks["hackernews"] = asyncio.create_task(external_ingestors.fetch_hackernews_show_hn(limit=26))
+        tasks["hackernews"] = asyncio.create_task(
+            _bounded(external_ingestors.fetch_hackernews_show_hn(limit=26), source_timeout, "hackernews", [])
+        )
 
     # 2) Meanwhile verify the admin and load keys (X cookies / TypeSafe) from Supabase.
     admin_task = asyncio.create_task(_is_admin_authenticated(request))
     if is_supabase_enabled():
         try:
-            await asyncio.to_thread(supabase_store.sync_runtime_settings, False)
+            await asyncio.wait_for(asyncio.to_thread(supabase_store.sync_runtime_settings, False), timeout=6.0)
         except Exception as exc:
             logger.warning("settings sync failed: %s", type(exc).__name__)
     _mark("load_settings")
-    t0 = time.time()
 
     # 3) X personal timelines (For You 2p + Following 2p) + known IDs for 1st-reply link rescue.
     x_on = "x" in enabled and x_ingestor.is_configured()
     if x_on:
-        tasks["x_home"] = asyncio.create_task(x_ingestor.fetch_personal_feeds(pages_for_you=2, pages_following=2))
-        tasks["_known_x"] = asyncio.create_task(asyncio.to_thread(radar_db.get_known_ids, "x:", 5000))
+        tasks["x_home"] = asyncio.create_task(
+            _bounded(x_ingestor.fetch_personal_feeds(pages_for_you=2, pages_following=2), source_timeout, "x_home", [])
+        )
+        tasks["_known_x"] = asyncio.create_task(
+            _bounded(asyncio.to_thread(radar_db.get_known_ids, "x:", 5000), 6.0, "known_x", set())
+        )
 
     fetched_by_source: Dict[str, int] = {}
     all_raw: List[Dict[str, Any]] = []
@@ -685,9 +712,15 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
 
     all_raw.sort(key=lambda x: float(x.get("signal_score", 0.0)), reverse=True)
     rescued_links_count = 0
-    if "x" in enabled and x_ingestor.is_configured():
+    if "x" in enabled and x_ingestor.is_configured() and _remaining() >= 22.0:
         fresh_x_raw = [c for c in all_raw if c["id"] not in known_x]
-        rescued_map = await x_ingestor.rescue_author_reply_links(fresh_x_raw[:20], max_checks=5)
+        rescue_budget = min(6.5, _remaining() - 18.0)
+        rescued_map = await _bounded(
+            x_ingestor.rescue_author_reply_links(fresh_x_raw[:20], max_checks=5),
+            rescue_budget,
+            "x_reply_rescue",
+            {},
+        )
         for it in all_raw:
             if it["id"] in rescued_map:
                 it["project_links"] = (it.get("project_links") or []) + rescued_map[it["id"]]
@@ -700,19 +733,27 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
     new_id_set = set(new_ids)
     _mark("db_upsert")
 
+    judge_limit = req.max_judge
+    if IS_VERCEL:
+        judge_limit = min(judge_limit, 24 if _remaining() < 26.0 else 28)
+
     to_judge = await asyncio.to_thread(
         radar_db.get_unevaluated_top,
-        limit=req.max_judge,
+        limit=judge_limit,
         preferred_sources=list(enabled),
         priority_ids=new_ids,
     )
     _mark("db_pick_queue")
-    # README fetch and Jev scoring are pipelined per item (no waiting for every README first).
-    async with evidence_preparer() as prepare:
-        judged_map = await jev_judge.evaluate_batch(to_judge, prepare=prepare)
+    # README fetch and Jev scoring are pipelined per item with a hard budget that keeps all finished scores.
+    jev_budget = max(7.0, min(18.0 if IS_VERCEL else 30.0, _remaining() - 9.0))
+    judged_map: Dict[str, Any] = {}
+    if to_judge and _remaining() >= 6.0:
+        async with evidence_preparer() as prepare:
+            judged_map = await jev_judge.evaluate_batch(to_judge, prepare=prepare, budget_sec=jev_budget)
     evidence_attached = sum(1 for it in to_judge if it.get("project_evidence"))
     _mark("evidence_and_jev")
-    await asyncio.to_thread(radar_db.bulk_update_jev_evaluations, judged_map)
+    if judged_map:
+        await asyncio.to_thread(radar_db.bulk_update_jev_evaluations, judged_map)
     _mark("db_save_scores")
 
     official = {iid: r for iid, r in judged_map.items() if r.source == OFFICIAL}
@@ -721,7 +762,7 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
     for item_id, r in official.items():
         if item_id in new_id_set:
             new_judged_count += 1
-        if r.category == "NOISE" or r.hype_prob >= 75.0:
+        if r.category == "NOISE" or (r.hype_prob >= 75.0 and r.score < 55.0):
             noise_filtered += 1
 
     is_admin = await admin_task
@@ -729,8 +770,9 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
     digest_view = await asyncio.to_thread(
         radar_db.query_items, source="all", sort="combo", hours=24, page=1, page_size=90
     )
-    if is_admin and (time.time() - t0) < 44.0:
-        # 1) Ensure every untranslated unread item in 'Daily Must-Read Top 12' + top feed gets Chinese distillation
+    # Opportunistic inline translation ONLY when plenty of wall-clock budget remains;
+    # the frontend automatically translates any remaining visible unread items right after loadItems().
+    if is_admin and _remaining() >= 9.0:
         pool_24 = list(digest_view.get("items") or [])
         digest_top = _curate_digest_items(pool_24, 12)
         untrans_digest = [
@@ -738,9 +780,10 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
         ]
         seen_tr_ids = {it["id"] for it in untrans_digest if it.get("id")}
 
-        to_translate = list(untrans_digest)
+        inline_tr_cap = 12 if IS_VERCEL else 20
+        to_translate = list(untrans_digest)[:inline_tr_cap]
         for it in pool_24:
-            if len(to_translate) >= 24:
+            if len(to_translate) >= inline_tr_cap:
                 break
             if (
                 it.get("id")
@@ -759,11 +802,13 @@ async def run_scan(req: ScanRequest, request: Request) -> Dict[str, Any]:
                     it["project_evidence"] = ev_by_id[it["id"]]
                 else:
                     need_ev.append(it)
-            if need_ev:
-                await attach_project_evidence(need_ev)
+            if need_ev and _remaining() >= 13.0:
+                await _bounded(attach_project_evidence(need_ev), 3.5, "translate_evidence", 0)
+            tr_budget = max(5.0, min(11.0 if IS_VERCEL else 22.0, _remaining() - 2.0))
             zh_map = await jev_judge.translate_and_distill_batch(
                 to_translate,
                 model_override=req.translate_model or "deepseek/deepseek-v4-flash",
+                budget_sec=tr_budget,
             )
             if zh_map:
                 await asyncio.to_thread(radar_db.bulk_update_translations, zh_map)
