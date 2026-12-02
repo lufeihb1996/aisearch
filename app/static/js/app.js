@@ -242,7 +242,7 @@ const SOURCE_SHORT_NAME = {
 const state = {
   uiLang: localStorage.getItem("ai_radar_ui_lang") === "en" ? "en" : "zh",
   source: "all",
-  digestMode: true,
+  digestMode: false,
   digestWindowHours: 24,
   category: "all",
   readyOnly: false,
