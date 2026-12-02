@@ -303,12 +303,7 @@ function getCheckedSources() {
 function updateScanButtonLabel() {
   const btn = document.getElementById("btn-scan");
   if (!btn || btn.disabled) return;
-  const dict = t();
-  if (state.source === "all") {
-    btn.textContent = dict.btnScan;
-  } else {
-    btn.textContent = dict.btnScanSoloFmt(SOURCE_SHORT_NAME[state.source] || state.source);
-  }
+  btn.textContent = t().btnScan;
 }
 
 function esc(str) {
@@ -1043,11 +1038,8 @@ async function triggerScan() {
   const dict = t();
   const btn = document.getElementById("btn-scan");
   const log = document.getElementById("scan-log");
-  const checkedSources = getCheckedSources();
-  if (!checkedSources.length) {
-    alert(state.uiLang === "en" ? "Please select at least 1 data source!" : "请至少勾选 1 个数据源！");
-    return;
-  }
+  // Always scan all 5 sources; the source tabs only filter which platform is displayed.
+  const checkedSources = ALL_SOURCES.slice();
   const hasAdmin = !!(getSavedAuth() && getSavedAuth().access_token);
 
   btn.disabled = true;
