@@ -3,8 +3,11 @@ import unittest
 from app.api.routes import _curate_digest_items, _digest_rank_score, _digest_section_for
 from app.services.external_ingestors import parse_github_trending_html
 from app.services.ranker_service import (
+    REDDIT_CLAUDE_TOOL_RE,
     REDDIT_ML_META_GOSSIP_RE,
     REDDIT_NOISE_FLAIR_RE,
+    REDDIT_RANT_RE,
+    REDDIT_VISUAL_MEDIA_RE,
     compute_signal_score,
     is_chinese_post,
     is_obvious_spam_or_offtopic,
@@ -84,6 +87,12 @@ class KnowledgeAndIngestorTests(unittest.TestCase):
         self.assertFalse(REDDIT_NOISE_FLAIR_RE.search("LLM News"))
         self.assertTrue(REDDIT_ML_META_GOSSIP_RE.search("AAAI 2027 Decisions [D]"))
         self.assertFalse(REDDIT_ML_META_GOSSIP_RE.search("Streaming compressed 4D volumes into NVIDIA fVDB [P]"))
+        # Visual/video/ComfyUI filter on r/LocalLLaMA keeps background-removal & H3/ComfyUI, rejects pure text LLMs
+        self.assertTrue(REDDIT_VISUAL_MEDIA_RE.search("BEN3: State of the Art MIT Background Removal Model"))
+        self.assertTrue(REDDIT_VISUAL_MEDIA_RE.search("Plato's Key replaces 32B text encoder for MiniMax H3 in ComfyUI"))
+        self.assertFalse(REDDIT_VISUAL_MEDIA_RE.search("Introducing Amazon Ergo 32B Uncensored text model"))
+        self.assertTrue(REDDIT_CLAUDE_TOOL_RE.search("NotebookLM has an official MCP server now"))
+        self.assertTrue(REDDIT_RANT_RE.search("Rant: Opus 5.5 - what the heck?"))
 
     def test_hn_frontpage_essay_and_hf_daily_paper_score_above_threshold(self):
         hn_essay = {

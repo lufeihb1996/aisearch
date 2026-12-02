@@ -230,115 +230,106 @@ summary {
   flex-shrink: 0;
 }
 
-.source-all-btn {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  background: rgba(56, 189, 248, 0.14);
-  color: #bae6fd;
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s ease-out;
-}
-
-.source-all-btn.is-all-on {
-  background: rgba(255, 255, 255, 0.03);
-  color: #94a3b8;
-  border-color: rgba(148, 163, 184, 0.14);
-}
-
-@media (hover: hover) {
-  .source-all-btn:hover {
-    border-color: rgba(56, 189, 248, 0.45);
-    color: #e0f2fe;
-    background: rgba(56, 189, 248, 0.16);
-  }
-}
-
-.source-toggle {
+.source-pill {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 30px;
-  padding: 0 7px 0 9px;
+  padding: 0 8px 0 10px;
   border-radius: 8px;
-  background: transparent;
-  border: 1px solid rgba(148, 163, 184, 0.11);
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(148, 163, 184, 0.13);
   color: #94a3b8;
   font-size: 12.5px;
   font-weight: 500;
-  opacity: 0.6;
   cursor: pointer;
   user-select: none;
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, transform 0.15s ease-out;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s, transform 0.15s ease-out;
 }
 
-.source-toggle input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-}
-
-.source-toggle:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.source-toggle.checked {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.055);
-  border-color: rgba(148, 163, 184, 0.23);
-  color: #eef2ff;
+.source-pill[data-src="all"] {
+  padding: 0 11px;
 }
 
 @media (hover: hover) {
-  .source-toggle:hover {
-    opacity: 1;
-    border-color: rgba(148, 163, 184, 0.36);
-    background: rgba(255, 255, 255, 0.08);
+  .source-pill:hover:not(.active) {
+    border-color: rgba(148, 163, 184, 0.34);
+    background: rgba(255, 255, 255, 0.065);
+    color: #e2e8f0;
   }
+}
+
+.source-pill.active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #f0f9ff;
+  font-weight: 600;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.12);
+}
+
+.source-pill[data-src="huggingface"].active {
+  background: rgba(251, 191, 36, 0.13);
+  border-color: rgba(251, 191, 36, 0.48);
+  color: #fef3c7;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.12);
+}
+
+.source-pill[data-src="github"].active {
+  background: rgba(167, 139, 250, 0.14);
+  border-color: rgba(167, 139, 250, 0.5);
+  color: #ede9fe;
+  box-shadow: 0 0 14px rgba(167, 139, 250, 0.14);
+}
+
+.source-pill[data-src="reddit"].active {
+  background: rgba(251, 146, 60, 0.14);
+  border-color: rgba(251, 146, 60, 0.5);
+  color: #ffedd5;
+  box-shadow: 0 0 14px rgba(251, 146, 60, 0.14);
+}
+
+.source-pill[data-src="hackernews"].active {
+  background: rgba(249, 115, 22, 0.14);
+  border-color: rgba(249, 115, 22, 0.5);
+  color: #ffedd5;
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.14);
 }
 
 .src-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: rgba(148, 163, 184, 0.36);
+  background: rgba(148, 163, 184, 0.42);
   flex-shrink: 0;
   transition: background-color 0.15s, box-shadow 0.15s;
 }
 
-.source-toggle[data-src="x"].checked .src-dot {
+.source-pill[data-src="x"] .src-dot {
   background: #38bdf8;
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
 }
 
-.source-toggle[data-src="huggingface"].checked .src-dot {
+.source-pill[data-src="huggingface"] .src-dot {
   background: #fbbf24;
-  box-shadow: 0 0 8px rgba(251, 191, 36, 0.65);
 }
 
-.source-toggle[data-src="github"].checked .src-dot {
+.source-pill[data-src="github"] .src-dot {
   background: #a78bfa;
-  box-shadow: 0 0 8px rgba(167, 139, 250, 0.65);
 }
 
-.source-toggle[data-src="reddit"].checked .src-dot {
+.source-pill[data-src="reddit"] .src-dot {
   background: #fb923c;
-  box-shadow: 0 0 8px rgba(251, 146, 60, 0.65);
 }
 
-.source-toggle[data-src="hackernews"].checked .src-dot {
+.source-pill[data-src="hackernews"] .src-dot {
   background: #f97316;
-  box-shadow: 0 0 8px rgba(249, 115, 22, 0.7);
 }
 
-.source-toggle em {
+.source-pill.active .src-dot {
+  box-shadow: 0 0 8px currentColor;
+}
+
+.source-pill em {
   font-style: normal;
   font-size: 11px;
   font-weight: 600;
@@ -346,12 +337,13 @@ summary {
   background: rgba(9, 13, 21, 0.65);
   padding: 1px 6px;
   border-radius: 999px;
-  color: #64748b;
-  transition: color 0.15s;
+  color: #94a3b8;
+  transition: color 0.15s, background-color 0.15s;
 }
 
-.source-toggle.checked em {
-  color: #cbd5e1;
+.source-pill.active em {
+  background: rgba(9, 13, 21, 0.8);
+  color: #f8fafc;
 }
 
 .result-counter {
@@ -554,8 +546,7 @@ input:focus {
   .btn-scan:not(:disabled):active,
   .btn-translate-page:not(:disabled):active,
   .btn-ghost:not(:disabled):active,
-  .source-all-btn:active,
-  .source-toggle:active,
+  .source-pill:active,
   .chip:active {
     transform: scale(0.96);
   }
@@ -1381,8 +1372,7 @@ input:focus {
     white-space: nowrap;
   }
 
-  .source-all-btn,
-  .source-toggle {
+  .source-pill {
     height: 34px;
     font-size: 12.5px;
   }

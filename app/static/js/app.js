@@ -3,12 +3,13 @@ const I18N = {
     brandTitle: "AI 新物种猎手雷达",
     brandSub: "5 源实时捕获 · 评论区穿透 · TypeSafe Jev 终审",
     sourcesLabel: "来源",
-    btnSelectAll: "全选",
+    btnSelectAll: "全部",
     srcX: "𝕏 推荐·关注",
     srcHf: "HF 模型·试玩",
     srcGh: "GitHub 飙升",
-    srcRd: "Reddit 热帖",
+    srcRd: "Reddit 视觉",
     srcHn: "HN 热议",
+    btnScanSoloFmt: (name) => `⚡ 扫描 ${name}`,
     btnDigest: "🏆 今日必读 Top 12",
     btnStarred: "⭐ 收藏夹",
     optJudge18: "Jev 精判 Top 18 条",
@@ -111,8 +112,9 @@ const I18N = {
     srcX: "𝕏 Timeline",
     srcHf: "HuggingFace",
     srcGh: "GitHub",
-    srcRd: "Reddit",
+    srcRd: "Reddit Visual",
     srcHn: "Hacker News",
+    btnScanSoloFmt: (name) => `⚡ Scan ${name}`,
     btnDigest: "🏆 Must-Read 12",
     btnStarred: "⭐ Starred",
     optJudge18: "Jev Judge Top 18",
@@ -228,8 +230,18 @@ const SOURCE_BADGE_EN = {
   "HN 深度热议": "HN Frontpage",
 };
 
+const ALL_SOURCES = ["x", "huggingface", "github", "reddit", "hackernews"];
+const SOURCE_SHORT_NAME = {
+  x: "X",
+  huggingface: "HF",
+  github: "GitHub",
+  reddit: "Reddit",
+  hackernews: "HN",
+};
+
 const state = {
   uiLang: localStorage.getItem("ai_radar_ui_lang") === "en" ? "en" : "zh",
+  source: "all",
   digestMode: true,
   digestWindowHours: 24,
   category: "all",
@@ -281,10 +293,22 @@ function applyStaticI18n() {
     btn.classList.toggle("active", btn.dataset.uiLang === state.uiLang);
   });
   renderAuthButton();
+  updateScanButtonLabel();
 }
 
 function getCheckedSources() {
-  return Array.from(document.querySelectorAll(".source-toggle input:checked")).map((el) => el.value);
+  return state.source === "all" ? ALL_SOURCES.slice() : [state.source];
+}
+
+function updateScanButtonLabel() {
+  const btn = document.getElementById("btn-scan");
+  if (!btn || btn.disabled) return;
+  const dict = t();
+  if (state.source === "all") {
+    btn.textContent = dict.btnScan;
+  } else {
+    btn.textContent = dict.btnScanSoloFmt(SOURCE_SHORT_NAME[state.source] || state.source);
+  }
 }
 
 function esc(str) {
@@ -1059,7 +1083,7 @@ async function triggerScan() {
     log.textContent = state.uiLang === "en" ? `❌ Scan failed: ${e.message}` : `❌ 扫描出错: ${e.message}`;
   } finally {
     btn.disabled = false;
-    btn.textContent = t().btnScan;
+    updateScanButtonLabel();
   }
 }
 
@@ -1098,31 +1122,29 @@ document.addEventListener("DOMContentLoaded", () => {
     renderCardsFromState();
   });
 
-  function syncSelectAllState() {
-    const allBtn = document.getElementById("btn-select-all-sources");
-    if (!allBtn) return;
-    const total = document.querySelectorAll(".source-toggle input").length;
-    const checked = getCheckedSources().length;
-    allBtn.classList.toggle("is-all-on", checked === total);
+  function syncActiveSourceTab() {
+    document.querySelectorAll("#source-tabs .source-pill").forEach((b) => {
+      const isActive = b.dataset.src === state.source;
+      b.classList.toggle("active", isActive);
+      b.setAttribute("aria-selected", isActive ? "true" : "false");
+    });
+    updateScanButtonLabel();
   }
 
-  // Source toggle: immediately filters the list AND controls scan scope
-  document.querySelectorAll(".source-toggle input").forEach((inp) => {
-    inp.addEventListener("change", () => {
-      inp.closest(".source-toggle").classList.toggle("checked", inp.checked);
-      syncSelectAllState();
-      exitSpecialModes();
-      state.page = 1;
-      loadItems();
-    });
-  });
-
-  document.getElementById("btn-select-all-sources").addEventListener("click", () => {
-    document.querySelectorAll(".source-toggle input").forEach((inp) => {
-      inp.checked = true;
-      inp.closest(".source-toggle").classList.add("checked");
-    });
-    syncSelectAllState();
+  // Single-select source tabs: click a platform to solo-view it; click again or '全部' to show all 5 sources
+  document.getElementById("source-tabs").addEventListener("click", (e) => {
+    const btn = e.target.closest(".source-pill");
+    if (!btn) return;
+    const picked = btn.dataset.src || "all";
+    btn.scrollIntoView?.({ behavior: "smooth", inline: "center", block: "nearest" });
+    if (picked === "all") {
+      state.source = "all";
+    } else if (state.source === picked && !state.digestMode) {
+      state.source = "all";
+    } else {
+      state.source = picked;
+    }
+    syncActiveSourceTab();
     exitSpecialModes();
     state.page = 1;
     loadItems();
@@ -1144,6 +1166,8 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.scrollIntoView?.({ behavior: "smooth", inline: "center", block: "nearest" });
     if (btn.dataset.cat === "DIGEST") {
       state.digestMode = true;
+      state.source = "all";
+      syncActiveSourceTab();
     } else {
       state.digestMode = false;
       state.category = btn.dataset.cat;

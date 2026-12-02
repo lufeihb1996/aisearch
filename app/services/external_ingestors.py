@@ -11,9 +11,12 @@ import httpx
 from app.core.config import get_system_proxy, settings
 from app.services.ranker_service import (
     AI_HINT_RE,
+    REDDIT_CLAUDE_TOOL_RE,
     REDDIT_LOW_SIGNAL_HELP_RE,
     REDDIT_ML_META_GOSSIP_RE,
     REDDIT_NOISE_FLAIR_RE,
+    REDDIT_RANT_RE,
+    REDDIT_VISUAL_MEDIA_RE,
     classify_project_link,
     compute_signal_score,
     derive_canonical_key,
@@ -433,29 +436,29 @@ class ExternalIngestors:
 
     async def fetch_reddit_communities(self) -> List[Dict[str, Any]]:
         """
-        Curated Reddit discovery (capped at <=18 total items per scan by default):
-        - r/LocalLLaMA (max 6): open-weights LLMs, quantization & local GPU benchmarks
-        - r/singularity (max 4, >=120 upvotes, memes/politics blocked): major frontier AI breakthroughs
-        - r/StableDiffusion (max 4): open-source video/image/audio generation
-        - r/comfyui (max 3): ComfyUI workflows & custom nodes
-        - r/MachineLearning (off by default via settings.REDDIT_INCLUDE_ML; max 3 when enabled)
+        Visual / Video / ComfyUI focused Reddit discovery (capped at <=21 total items per scan):
+        - r/StableDiffusion (max 9): open-source video/image generation, LoRA, low-VRAM tricks
+        - r/comfyui (max 7): ComfyUI workflows & custom nodes
+        - r/LocalLLaMA (max 3): ONLY visual/video/image/audio/TTS/background-removal/ComfyUI gems (no pure text LLMs)
+        - r/ClaudeAI (max 2): ONLY practical MCP/skill/workflow/tool releases (rants blocked)
+        - Extracts native Reddit demo videos (`v.redd.it`) & rescues author 1st-comment GitHub/HF/workflow links.
         """
-        items = await self._fetch_reddit_via_arctic_shift(max_total=20)
+        items = await self._fetch_reddit_via_arctic_shift(max_total=21)
         if items:
             return items
-        return await self._fetch_reddit_via_rss(max_total=18)
+        return await self._fetch_reddit_via_rss(max_total=16)
 
-    async def _fetch_reddit_via_arctic_shift(self, max_total: int = 20) -> List[Dict[str, Any]]:
+    async def _fetch_reddit_via_arctic_shift(self, max_total: int = 21) -> List[Dict[str, Any]]:
         proxy = get_system_proxy()
         # (subreddit, per_sub_cap, min_upvotes_without_repo)
         base_configs: List[Tuple[str, int, int]] = [
-            ("LocalLLaMA", 6, 18),
-            ("singularity", 4, 120),
-            ("StableDiffusion", 4, 18),
-            ("comfyui", 3, 12),
+            ("StableDiffusion", 9, 14),
+            ("comfyui", 7, 10),
+            ("LocalLLaMA", 3, 28),
+            ("ClaudeAI", 2, 30),
         ]
         if settings.REDDIT_INCLUDE_ML:
-            base_configs.append(("MachineLearning", 3, 15))
+            base_configs.append(("MachineLearning", 2, 20))
         sub_configs = tuple(base_configs)
         per_sub_buckets: Dict[str, List[Dict[str, Any]]] = {s: [] for s, _, _ in sub_configs}
         min_upv_map: Dict[str, int] = {s: min_u for s, _, min_u in sub_configs}
@@ -479,125 +482,209 @@ class ExternalIngestors:
                         logger.warning(f"Arctic Shift r/{sub} error: {exc}")
             return sub, []
 
+        selected: List[Dict[str, Any]] = []
         try:
             async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=10.0) as client:
                 results = await asyncio.gather(*[_pull_sub(client, s) for s, _, _ in sub_configs])
 
-            for sub, posts in results:
-                min_upv = min_upv_map.get(sub, 15)
-                for post in posts:
-                    pid = str(post.get("id") or "").strip()
-                    if not pid or pid in seen_ids:
-                        continue
-                    title = html.unescape(str(post.get("title") or "")).strip()
-                    if not title:
-                        continue
-                    selftext = html.unescape(str(post.get("selftext") or "")).strip()
-                    if selftext in ("[removed]", "[deleted]"):
-                        continue
+                for sub, posts in results:
+                    min_upv = min_upv_map.get(sub, 15)
+                    for post in posts:
+                        pid = str(post.get("id") or "").strip()
+                        if not pid or pid in seen_ids:
+                            continue
+                        title = html.unescape(str(post.get("title") or "")).strip()
+                        if not title:
+                            continue
+                        selftext = html.unescape(str(post.get("selftext") or "")).strip()
+                        if selftext in ("[removed]", "[deleted]"):
+                            continue
 
-                    flair = str(post.get("link_flair_text") or "").strip()
-                    if flair and REDDIT_NOISE_FLAIR_RE.search(flair):
-                        continue
-                    if sub == "singularity" and not AI_HINT_RE.search(f"{title} {selftext[:300]}"):
-                        continue
-                    if sub == "MachineLearning" and REDDIT_ML_META_GOSSIP_RE.search(f"{title} {selftext[:200]}"):
-                        continue
+                        flair = str(post.get("link_flair_text") or "").strip()
+                        if flair and REDDIT_NOISE_FLAIR_RE.search(flair):
+                            continue
+                        if sub == "LocalLLaMA" and not REDDIT_VISUAL_MEDIA_RE.search(f"{title} {selftext[:400]}"):
+                            continue
+                        if sub == "MachineLearning" and REDDIT_ML_META_GOSSIP_RE.search(f"{title} {selftext[:200]}"):
+                            continue
 
-                    upvotes = int(post.get("score") or 0)
-                    num_comments = int(post.get("num_comments") or 0)
-                    ext_url = str(post.get("url") or "").strip()
+                        upvotes = int(post.get("score") or 0)
+                        num_comments = int(post.get("num_comments") or 0)
+                        ext_url = str(post.get("url") or "").strip()
 
-                    candidate_urls: List[str] = []
-                    if ext_url.startswith(("http://", "https://")):
-                        candidate_urls.append(ext_url)
-                    if selftext:
-                        candidate_urls.extend(url_re.findall(selftext))
+                        candidate_urls: List[str] = []
+                        if ext_url.startswith(("http://", "https://")):
+                            candidate_urls.append(ext_url)
+                        if selftext:
+                            candidate_urls.extend(url_re.findall(selftext))
 
-                    links: List[Dict[str, str]] = []
-                    seen_u: set[str] = set()
-                    for u in candidate_urls:
-                        u_clean = u.rstrip(".,;:!?")
-                        info = classify_project_link(u_clean)
-                        if info and info["url"] not in seen_u:
-                            seen_u.add(info["url"])
-                            links.append(info)
+                        links: List[Dict[str, str]] = []
+                        seen_u: set[str] = set()
+                        for u in candidate_urls:
+                            u_clean = u.replace("\\_", "_").rstrip(".,;:!?\\")
+                            info = classify_project_link(u_clean)
+                            if info and info["url"] not in seen_u:
+                                seen_u.add(info["url"])
+                                links.append(info)
 
-                    has_repo_or_paper = any(
-                        lk["kind"] in ("github", "huggingface", "hf_space", "paper") for lk in links
+                        has_repo_or_paper = any(
+                            lk["kind"] in ("github", "huggingface", "hf_space", "paper", "platform") for lk in links
+                        )
+                        if sub == "ClaudeAI":
+                            if REDDIT_RANT_RE.search(title):
+                                continue
+                            if not (has_repo_or_paper or REDDIT_CLAUDE_TOOL_RE.search(f"{title} {selftext[:300]}")):
+                                continue
+
+                        repo_floor = 12 if sub in ("LocalLLaMA", "ClaudeAI") else 5
+                        if upvotes < min_upv and not (has_repo_or_paper and upvotes >= repo_floor):
+                            continue
+                        if REDDIT_LOW_SIGNAL_HELP_RE.search(title) and upvotes < 60 and not has_repo_or_paper:
+                            continue
+
+                        seen_ids.add(pid)
+                        sub_name = str(post.get("subreddit") or sub)
+                        author = str(post.get("author") or "redditor").strip()
+                        permalink = str(post.get("permalink") or "").strip()
+                        post_url = (
+                            f"https://www.reddit.com{permalink}"
+                            if permalink.startswith("/")
+                            else f"https://www.reddit.com/r/{sub_name}/comments/{pid}/"
+                        )
+
+                        # Extract native Reddit demo video (v.redd.it fallback MP4)
+                        video_url = ""
+                        media_candidates: List[Any] = [post.get("secure_media"), post.get("media")]
+                        for cp in (post.get("crosspost_parent_list") or [])[:1]:
+                            if isinstance(cp, dict):
+                                media_candidates.extend([cp.get("secure_media"), cp.get("media")])
+                        for mh in media_candidates:
+                            if isinstance(mh, dict):
+                                rv = mh.get("reddit_video")
+                                if isinstance(rv, dict) and rv.get("fallback_url"):
+                                    v_raw = html.unescape(str(rv["fallback_url"]).strip())
+                                    if v_raw.startswith(("http://", "https://")):
+                                        video_url = v_raw
+                                        break
+
+                        # Extract preview image, direct i.redd.it image, or gallery media_metadata image
+                        img_url = ""
+                        preview_imgs = ((post.get("preview") or {}).get("images") or [])
+                        if preview_imgs and isinstance(preview_imgs[0], dict):
+                            src_url = ((preview_imgs[0].get("source") or {}).get("url") or "").strip()
+                            if src_url.startswith(("http://", "https://")):
+                                img_url = html.unescape(src_url)
+                        if not img_url and ext_url.startswith(("https://i.redd.it/", "https://preview.redd.it/")):
+                            img_url = ext_url
+                        if not img_url and isinstance(post.get("media_metadata"), dict):
+                            for mv in post["media_metadata"].values():
+                                if isinstance(mv, dict):
+                                    s_u = ((mv.get("s") or {}).get("u") or (mv.get("s") or {}).get("gif") or "").strip()
+                                    if s_u.startswith(("http://", "https://")):
+                                        img_url = html.unescape(s_u)
+                                        break
+                        if not img_url:
+                            thumb = str(post.get("thumbnail") or "").strip()
+                            if thumb.startswith(("http://", "https://")):
+                                img_url = html.unescape(thumb)
+
+                        clean_body = re.sub(r"\s+", " ", selftext).strip()
+                        full_text = f"{title}\n{clean_body}".strip()[:1800]
+                        created_ts = int(post.get("created_utc") or time.time())
+
+                        it: Dict[str, Any] = {
+                            "id": f"rd:t3_{pid}",
+                            "source": "reddit",
+                            "source_badge": f"Reddit r/{sub_name}",
+                            "author": author.removeprefix("/u/"),
+                            "author_handle": f"/u/{author.removeprefix('/u/')}",
+                            "author_followers": 0,
+                            "raw_title": title[:140],
+                            "raw_text": full_text,
+                            "original_url": post_url,
+                            "project_links": links,
+                            "video_url": video_url,
+                            "image_url": img_url,
+                            "metrics": {
+                                "subreddit": sub_name,
+                                "score": upvotes,
+                                "likes": upvotes,
+                                "comments": num_comments,
+                            },
+                            "created_at_ts": created_ts,
+                        }
+                        it["canonical_key"] = derive_canonical_key(it["id"], links)
+                        it["signal_score"] = compute_signal_score(it)
+                        per_sub_buckets.setdefault(sub, []).append(it)
+
+                # Enforce per-community caps first so comment link rescue only checks surviving top posts
+                for sub, cap, _ in sub_configs:
+                    bucket = per_sub_buckets.get(sub, [])
+                    bucket.sort(key=lambda x: (x.get("signal_score", 0), x["metrics"].get("score", 0)), reverse=True)
+                    selected.extend(bucket[:cap])
+
+                # Author 1st-comment link rescue (many r/StableDiffusion & r/comfyui authors post video + links in comment #1)
+                rescue_targets = [
+                    it
+                    for it in selected
+                    if it.get("author") not in ("", "[deleted]", "AutoModerator", "redditor")
+                    and not any(
+                        lk.get("kind") in ("github", "huggingface", "hf_space", "platform")
+                        for lk in (it.get("project_links") or [])
                     )
-                    # Enforce strict per-sub upvote bar (especially >=120 on r/singularity unless repo/paper >=50)
-                    repo_floor = 50 if sub == "singularity" else 6
-                    if upvotes < min_upv and not (has_repo_or_paper and upvotes >= repo_floor):
-                        continue
-                    if REDDIT_LOW_SIGNAL_HELP_RE.search(title) and upvotes < 60 and not has_repo_or_paper:
-                        continue
+                ][:6]
 
-                    seen_ids.add(pid)
-                    sub_name = str(post.get("subreddit") or sub)
-                    author = str(post.get("author") or "redditor").strip()
-                    permalink = str(post.get("permalink") or "").strip()
-                    post_url = (
-                        f"https://www.reddit.com{permalink}"
-                        if permalink.startswith("/")
-                        else f"https://www.reddit.com/r/{sub_name}/comments/{pid}/"
-                    )
+                if rescue_targets:
+                    sem_c = asyncio.Semaphore(4)
 
-                    img_url = ""
-                    preview_imgs = ((post.get("preview") or {}).get("images") or [])
-                    if preview_imgs and isinstance(preview_imgs[0], dict):
-                        src_url = ((preview_imgs[0].get("source") or {}).get("url") or "").strip()
-                        if src_url.startswith(("http://", "https://")):
-                            img_url = html.unescape(src_url)
-                    if not img_url:
-                        thumb = str(post.get("thumbnail") or "").strip()
-                        if thumb.startswith(("http://", "https://")):
-                            img_url = html.unescape(thumb)
+                    async def _rescue_rd_comment(item: Dict[str, Any]) -> None:
+                        async with sem_c:
+                            pid_full = str(item.get("id") or "").removeprefix("rd:")
+                            if not pid_full.startswith("t3_"):
+                                return
+                            try:
+                                rc = await client.get(
+                                    "https://arctic-shift.photon-reddit.com/api/comments/search",
+                                    params={"link_id": pid_full, "author": item["author"], "limit": 8},
+                                    headers={"user-agent": "AI-Tech-Radar/1.3"},
+                                    timeout=3.5,
+                                )
+                                if rc.status_code != 200:
+                                    return
+                                existing_u = {lk["url"] for lk in (item.get("project_links") or []) if lk.get("url")}
+                                added = False
+                                for cm in rc.json().get("data", []) or []:
+                                    body = html.unescape(str(cm.get("body") or ""))
+                                    for raw_u in url_re.findall(body):
+                                        info = classify_project_link(raw_u.replace("\\_", "_").rstrip(".,;:!?\\"))
+                                        if info and info["url"] not in existing_u:
+                                            existing_u.add(info["url"])
+                                            info["label"] = f"💬评论区抠出 · {info['label']}"
+                                            item["project_links"].append(info)
+                                            added = True
+                                if added:
+                                    item["canonical_key"] = derive_canonical_key(item["id"], item["project_links"])
+                                    item["signal_score"] = compute_signal_score(item)
+                            except Exception:
+                                pass
 
-                    clean_body = re.sub(r"\s+", " ", selftext).strip()
-                    full_text = f"{title}\n{clean_body}".strip()[:1800]
-                    created_ts = int(post.get("created_utc") or time.time())
-
-                    it: Dict[str, Any] = {
-                        "id": f"rd:t3_{pid}",
-                        "source": "reddit",
-                        "source_badge": f"Reddit r/{sub_name}",
-                        "author": author.removeprefix("/u/"),
-                        "author_handle": f"/u/{author.removeprefix('/u/')}",
-                        "author_followers": 0,
-                        "raw_title": title[:140],
-                        "raw_text": full_text,
-                        "original_url": post_url,
-                        "project_links": links,
-                        "video_url": "",
-                        "image_url": img_url,
-                        "metrics": {
-                            "subreddit": sub_name,
-                            "score": upvotes,
-                            "likes": upvotes,
-                            "comments": num_comments,
-                        },
-                        "created_at_ts": created_ts,
-                    }
-                    it["canonical_key"] = derive_canonical_key(it["id"], links)
-                    it["signal_score"] = compute_signal_score(it)
-                    per_sub_buckets.setdefault(sub, []).append(it)
+                    try:
+                        await asyncio.wait_for(
+                            asyncio.gather(*[_rescue_rd_comment(it) for it in rescue_targets]),
+                            timeout=4.5,
+                        )
+                    except asyncio.TimeoutError:
+                        pass
         except Exception as e:
             logger.warning(f"Arctic Shift fetch error: {e}")
 
-        # Enforce tight per-community caps (6+4+4+3+3 = <=20 total) so no sub floods the feed
-        selected: List[Dict[str, Any]] = []
-        for sub, cap, _ in sub_configs:
-            bucket = per_sub_buckets.get(sub, [])
-            bucket.sort(key=lambda x: (x.get("signal_score", 0), x["metrics"].get("score", 0)), reverse=True)
-            selected.extend(bucket[:cap])
         selected.sort(key=lambda x: (x.get("signal_score", 0), x.get("created_at_ts", 0)), reverse=True)
         return selected[:max_total]
 
-    async def _fetch_reddit_via_rss(self, max_total: int = 18) -> List[Dict[str, Any]]:
+    async def _fetch_reddit_via_rss(self, max_total: int = 16) -> List[Dict[str, Any]]:
         proxy = get_system_proxy()
         items: List[Dict[str, Any]] = []
-        subs_str = "LocalLLaMA+StableDiffusion+comfyui+singularity" + ("+MachineLearning" if settings.REDDIT_INCLUDE_ML else "")
+        subs_str = "StableDiffusion+comfyui" + ("+MachineLearning" if settings.REDDIT_INCLUDE_ML else "")
         url = f"https://www.reddit.com/r/{subs_str}/top/.rss?t=day&limit=20"
         try:
             async with httpx.AsyncClient(proxy=proxy, follow_redirects=True, timeout=5.5) as client:

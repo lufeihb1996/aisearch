@@ -48,6 +48,27 @@ REDDIT_ML_META_GOSSIP_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Visual / video / image / ComfyUI / audio / low-VRAM filter for r/LocalLLaMA so pure text LLMs are excluded.
+REDDIT_VISUAL_MEDIA_RE = re.compile(
+    r"\b(video|i2v|t2v|v2v|image[\s-]?(gen\w*|edit\w*|upscal\w*|to[\s-]?video|sr)|text[\s-]?to[\s-]?(image|video|speech|audio)|"
+    r"diffusion|comfyui|comfy|lora|flux|wan\s*\d|ltx|minimax|h3\b|kling|veo|sora|hunyuan|sana|kandinsky|seedvr|seedance|seedream|seedaudio|"
+    r"inpaint\w*|outpaint\w*|upscal\w*|controlnet|ip[\s-]?adapter|instantid|face[\s-]?swap|character[\s-]?(swap|sheet|consisten\w*)|"
+    r"background[\s-]?remov\w*|matting|segment\w*|green[\s-]?screen|rotoscop\w*|depth|3d[\s-]?(gen\w*|mesh|gaussian|splat\w*)|"
+    r"tts|voice[\s-]?(clon\w*|sep\w*|synth\w*)|speech|audio|music|suno|udio|lip[\s-]?sync|avatar|talking[\s-]?head|ocr|vision[\s-]?encoder|"
+    r"text[\s-]?encoder|plato'?s\s+key|film[\s-]?grain|color[\s-]?match\w*|mv\b|anime|sprite)\b",
+    re.IGNORECASE,
+)
+
+REDDIT_CLAUDE_TOOL_RE = re.compile(
+    r"\b(mcp|skill|skills|workflow|plugin|extension|cli|open[\s-]?source|github|hook|hooks|automat\w*|tool|server|released|built|made)\b",
+    re.IGNORECASE,
+)
+
+REDDIT_RANT_RE = re.compile(
+    r"\b(rant|i\s+wish|anyone\s+switch|what\s+the\s+heck|am\s+i\s+the\s+only|why\s+did|getting\s+worse|nerfed|lobotom\w*)\b",
+    re.IGNORECASE,
+)
+
 IGNORED_LINK_HOSTS = {
     "x.com",
     "twitter.com",

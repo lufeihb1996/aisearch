@@ -207,9 +207,10 @@ class SupabaseRadarStore:
             "GitHub 今日飙升",
             "GitHub 新锐黑马",
             "GitHub 暴涨新库",
+            "Reddit r/StableDiffusion",
+            "Reddit r/comfyui",
             "Reddit r/LocalLLaMA",
-            "Reddit r/MachineLearning",
-            "Reddit r/singularity",
+            "Reddit r/ClaudeAI",
             "X 为你推荐",
         }
         ordered_badges = sorted(
